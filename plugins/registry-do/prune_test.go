@@ -34,6 +34,7 @@ func TestDOProvider_Prune_FailsClosedBeforeCredentials(t *testing.T) {
 		{"nested exact scope without protection or approval", "registry.digitalocean.com/myorg/group/image", "", "deployed/rollback digests", 5},
 		{"unsupported TTL", "registry.digitalocean.com/myorg/image", "168h", "untagged_ttl is unsupported", 5},
 		{"invalid keep", "registry.digitalocean.com/myorg/image", "", "keep_latest must be positive", 0},
+		{"negative keep", "registry.digitalocean.com/myorg/image", "", "keep_latest must be positive", -1},
 	}
 	for _, tc := range cases {
 		for _, dry := range []bool{false, true} {

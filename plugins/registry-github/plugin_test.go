@@ -86,6 +86,7 @@ func TestGHCRProvider_Prune_FailsClosedBeforeCredentials(t *testing.T) {
 		{"nested exact scope without protection or approval", "ghcr.io/myorg/group/image", "", "deployed/rollback digests", 5},
 		{"unsupported TTL", "ghcr.io/myorg/image", "168h", "untagged_ttl is unsupported", 5},
 		{"invalid keep", "ghcr.io/myorg/image", "", "keep_latest must be positive", 0},
+		{"negative keep", "ghcr.io/myorg/image", "", "keep_latest must be positive", -1},
 	}
 	for _, tc := range cases {
 		for _, dry := range []bool{false, true} {
