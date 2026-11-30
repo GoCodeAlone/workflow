@@ -2,9 +2,12 @@ package copilotai
 
 import (
 	"context"
+	"errors"
 
 	copilot "github.com/github/copilot-sdk/go"
 )
+
+var errPermissionPolicyUnavailable = errors.New("copilot permission policy is unavailable; no session was created")
 
 // SessionWrapper wraps the methods we use from copilot.Session so they can be mocked.
 type SessionWrapper interface {
@@ -23,6 +26,11 @@ type realClientWrapper struct {
 }
 
 func (w *realClientWrapper) CreateSession(ctx context.Context, cfg *copilot.SessionConfig) (SessionWrapper, error) {
+	// Preserve SDK v0.3.0's missing-handler refusal before any connection.
+	if cfg == nil || cfg.OnPermissionRequest == nil {
+		return nil, errPermissionPolicyUnavailable
+	}
+
 	sess, err := w.cli.CreateSession(ctx, cfg)
 	if err != nil {
 		return nil, err
