@@ -845,6 +845,7 @@ wfctl inspect --deps config.yaml
 ### `run`
 
 Run a workflow engine from a config file. Blocks until Ctrl+C or SIGTERM.
+Built-in module plugins and their standard configuration and licensing hooks are loaded alongside the default handlers and triggers.
 
 ```
 wfctl run [options] <config.yaml>
