@@ -11,6 +11,7 @@ import (
 
 	"github.com/GoCodeAlone/workflow"
 	"github.com/GoCodeAlone/workflow/config"
+	allplugins "github.com/GoCodeAlone/workflow/plugins/all"
 
 	// Blank import registers default handlers and triggers with the engine builder.
 	_ "github.com/GoCodeAlone/workflow/setup"
@@ -56,10 +57,7 @@ func runRun(args []string) error {
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 
-	engine, err := workflow.NewEngineBuilder().
-		WithLogger(logger).
-		WithAllDefaults().
-		BuildFromConfig(cfg)
+	engine, err := buildRunEngine(cfg, logger)
 	if err != nil {
 		return fmt.Errorf("failed to build workflow: %w", err)
 	}
@@ -85,4 +83,12 @@ func runRun(args []string) error {
 
 	fmt.Println("Shutdown complete")
 	return nil
+}
+
+func buildRunEngine(cfg *config.WorkflowConfig, logger *slog.Logger) (*workflow.StdEngine, error) {
+	return workflow.NewEngineBuilder().
+		WithLogger(logger).
+		WithAllDefaults().
+		WithPlugins(allplugins.DefaultPlugins()...).
+		BuildFromConfig(cfg)
 }
