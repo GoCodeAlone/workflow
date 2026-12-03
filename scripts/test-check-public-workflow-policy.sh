@@ -449,7 +449,40 @@ if grep_files_fail_closed "candidate governance workflow" -F -- \
   exit 1
 fi
 osv_image='docker://ghcr.io/google/osv-scanner-action@sha256:48406c58197201fe55e56615ad9d414f85063da320e204d0b0ed460fb3908dba'
-if [[ "$(grep -Fc -- "uses: ${osv_image}" "${osv_workflow}")" -ne 5 ]] ||
+osv_image_next='docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243'
+# YAML and exact workflow context are checked by the trusted analyzer above.
+# This fixture requires five consistent references, never a mixed upgrade.
+if ! awk -v current="${osv_image}" -v future="${osv_image_next}" '
+  {
+    reference = $0
+    sub(/^[[:space:]]+/, "", reference)
+    if (reference ~ /^#/) next
+    sub(/[[:space:]]+#.*$/, "", reference)
+    sub(/[[:space:]]+$/, "", reference)
+    if (index(reference, "ghcr.io/google/osv-scanner-action") == 0) next
+    total++
+    if (reference !~ /^(-[[:space:]]+)?uses:[[:space:]]*/) {
+      invalid++
+      next
+    }
+    sub(/^(-[[:space:]]+)?uses:[[:space:]]*/, "", reference)
+    quote = substr(reference, 1, 1)
+    if (quote == "\"" || quote == "\047") {
+      if (substr(reference, length(reference), 1) != quote) {
+        invalid++
+        next
+      }
+      reference = substr(reference, 2, length(reference) - 2)
+    }
+    if (reference == current) current_count++
+    else if (reference == future) future_count++
+    else invalid++
+  }
+  END {
+    exit !(total == 5 && invalid == 0 &&
+      (current_count == 5 || future_count == 5))
+  }
+' "${osv_workflow}" ||
   [[ "$(grep -Fc -- 'entrypoint: /root/osv-reporter' "${osv_workflow}")" -ne 2 ]] ||
   [[ "$(grep -Fc -- 'security-events: write' "${osv_workflow}")" -ne 2 ]] ||
   [[ "$(grep -Fc -- 'github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e' "${osv_workflow}")" -ne 2 ]]; then
