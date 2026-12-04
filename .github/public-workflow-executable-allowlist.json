@@ -40,38 +40,6 @@
     "workflowPath": ".github/workflows/public-workflow-policy.yml"
   },
   {
-    "path": "scripts/audit-cloud-symbols.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a6e499f0785275675c67d7d8705484e2a1fed72e333c40e01301f161581ce6f5",
-    "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
-    "state": "active",
-    "rationale": "Staged v0.86 CI authority. Runs the credential-free core cloud-SDK boundary audit."
-  },
-  {
-    "path": "scripts/check-public-workflow-policy.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a6e499f0785275675c67d7d8705484e2a1fed72e333c40e01301f161581ce6f5",
-    "sha256": "48ab26cade210aad60b5fab5bf49c2faad89c8b5ea291b34830b28a50512822e",
-    "state": "active",
-    "rationale": "Staged v0.86 CI authority. Enforces the credential-free public workflow boundary in CI."
-  },
-  {
-    "path": "scripts/test-audit-cloud-symbols.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a6e499f0785275675c67d7d8705484e2a1fed72e333c40e01301f161581ce6f5",
-    "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
-    "state": "active",
-    "rationale": "Runs the credential-free cloud/Kubernetes boundary audit mutation suite."
-  },
-  {
-    "path": "scripts/test-check-public-workflow-policy.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a6e499f0785275675c67d7d8705484e2a1fed72e333c40e01301f161581ce6f5",
-    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
-    "state": "active",
-    "rationale": "Staged v0.86 CI authority. Exercises fail-closed public workflow policy mutations in CI."
-  },
-  {
     "path": "scripts/benchmark-pair.py",
     "workflowPath": ".github/workflows/benchmark.yml",
     "contextSHA256": "eb90138f513dff0b0bf91d9ea7a581f7fdf5bd0f2d7fdbfbd4e7b506fe0b0c86",
@@ -84,7 +52,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "e94d3f4bb3002b04abd1cbba6c92269bf58ea229efc775309e49815e214d0632",
     "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage CI context for build job Go 1.27.4; other Go jobs remain unchanged at 1.27.2. Runs the credential-free core cloud-SDK boundary audit."
   },
   {
@@ -92,7 +60,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "e94d3f4bb3002b04abd1cbba6c92269bf58ea229efc775309e49815e214d0632",
     "sha256": "48ab26cade210aad60b5fab5bf49c2faad89c8b5ea291b34830b28a50512822e",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage CI context for build job Go 1.27.4; other Go jobs remain unchanged at 1.27.2. Enforces the credential-free public workflow boundary in CI."
   },
   {
@@ -100,7 +68,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "e94d3f4bb3002b04abd1cbba6c92269bf58ea229efc775309e49815e214d0632",
     "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage CI context for build job Go 1.27.4; other Go jobs remain unchanged at 1.27.2. Runs the credential-free cloud/Kubernetes boundary audit mutation suite."
   },
   {
@@ -108,7 +76,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "e94d3f4bb3002b04abd1cbba6c92269bf58ea229efc775309e49815e214d0632",
     "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage CI context for build job Go 1.27.4; other Go jobs remain unchanged at 1.27.2. Exercises fail-closed public workflow policy mutations in CI."
   }
 ]
