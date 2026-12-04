@@ -67,7 +67,7 @@
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "a6e499f0785275675c67d7d8705484e2a1fed72e333c40e01301f161581ce6f5",
-    "sha256": "9b857524e8b736a104e1aa65a3fa5edeaf76a3787ba8942871992675440f550b",
+    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
     "state": "active",
     "rationale": "Staged v0.86 CI authority. Exercises fail-closed public workflow policy mutations in CI."
   },
@@ -107,7 +107,7 @@
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "e94d3f4bb3002b04abd1cbba6c92269bf58ea229efc775309e49815e214d0632",
-    "sha256": "9b857524e8b736a104e1aa65a3fa5edeaf76a3787ba8942871992675440f550b",
+    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
     "state": "staged",
     "rationale": "Stage CI context for build job Go 1.27.4; other Go jobs remain unchanged at 1.27.2. Exercises fail-closed public workflow policy mutations in CI."
   }
