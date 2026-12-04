@@ -4,11 +4,14 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/GoCodeAlone/workflow/config"
 	"github.com/GoCodeAlone/workflow/plugin/registry"
 )
+
+const registryPruneSafetyHelp = "DOCR and GHCR refuse configured retention, including --dry-run; without retention, those providers remain a no-op."
 
 // runRegistry is the new container-registry dispatcher for `wfctl registry`.
 // Routes login|push|prune|logout to the appropriate sub-handler.
@@ -36,31 +39,37 @@ func runRegistry(args []string) error {
 }
 
 func registryContainerUsage() error {
-	fmt.Fprintf(os.Stderr, `Usage: wfctl registry <subcommand> [options]
+	return registryContainerUsageTo(os.Stderr)
+}
+
+func registryContainerUsageTo(out io.Writer) error {
+	fmt.Fprintf(out, `Usage: wfctl registry <subcommand> [options]
 
 Manage container registries declared in ci.registries[].
 
 Subcommands:
   login   Authenticate to a container registry
   push    Push an image to a declared registry
-  prune   Garbage-collect and prune old tags
+  prune   Request registry retention
   logout  Remove stored registry credentials
 
 Options:
   --config <file>   Config file (default: workflow.yaml)
   --registry <name> Registry name from ci.registries[] (default: all)
 
+%s
+
 Use 'wfctl plugin-registry' for plugin catalog management.
-`)
+`, registryPruneSafetyHelp)
 	return fmt.Errorf("missing or unknown subcommand")
 }
 
-// runRegistryPrune garbage-collects and prunes old tags for all registries (or one named by --registry).
+// runRegistryPrune dispatches retention requests. DOCR and GHCR refuse configured retention.
 func runRegistryPrune(args []string) error {
 	fs := flag.NewFlagSet("registry prune", flag.ContinueOnError)
 	cfgPath := fs.String("config", "workflow.yaml", "Path to workflow config file")
 	regName := fs.String("registry", "", "Prune this registry only (default: all)")
-	dryRun := fs.Bool("dry-run", false, "Print planned commands without executing")
+	dryRun := fs.Bool("dry-run", false, "Do not execute retention. "+registryPruneSafetyHelp)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
