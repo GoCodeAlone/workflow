@@ -122,5 +122,11 @@
     "contextSHA256": "940c30de897ea0e6c6825a096aa2bd644b7f0747f2ebc25d5f1b938df0880ca1",
     "state": "active",
     "presence": "present"
+  },
+  {
+    "path": ".github/workflows/ci.yml",
+    "contextSHA256": "e94d3f4bb3002b04abd1cbba6c92269bf58ea229efc775309e49815e214d0632",
+    "state": "staged",
+    "presence": "present"
   }
 ]
