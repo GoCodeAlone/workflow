@@ -82,12 +82,6 @@
     "presence": "present"
   },
   {
-    "path": ".github/workflows/benchmark.yml",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "presence": "present"
-  },
-  {
     "path": ".github/workflows/codeql.yml",
     "contextSHA256": "1fdd08a88d2022aaf49b69e455173cbaacc34d0d6a43e6822880af63d4bd106b",
     "state": "active",
@@ -108,7 +102,7 @@
   {
     "path": ".github/workflows/benchmark.yml",
     "contextSHA256": "eb90138f513dff0b0bf91d9ea7a581f7fdf5bd0f2d7fdbfbd4e7b506fe0b0c86",
-    "state": "staged",
+    "state": "active",
     "presence": "present"
   },
   {
