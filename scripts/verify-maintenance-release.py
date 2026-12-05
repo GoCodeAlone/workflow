@@ -34,8 +34,8 @@ class Policy:
     checksum_blobs: tuple = (
         ("cmd/wfctl/plugin_checksum.go", "fac5e9c830f5cf64fef0341dbb28ee14f56fe551"),
         ("cmd/wfctl/plugin_install.go", "9740e355fa6411e15e2477ed824b762a2a86ea0a"),
-        (".github/workflows/maintenance-jwt.yml", "b3fa061173a9185e72201f93d022408390f498c3"),
-        (".github/workflows/maintenance-wfctl.yml", "dc82397c30bdbdb491c78e4300341b535de9a7ec"),
+        (".github/workflows/maintenance-jwt.yml", "f22b7c6f615f872cfcca75a49dd08bdfb5d6fda3"),
+        (".github/workflows/maintenance-wfctl.yml", "eed154c8115f7fc319822eab3753bd7157170d7c"),
     )
 
 
