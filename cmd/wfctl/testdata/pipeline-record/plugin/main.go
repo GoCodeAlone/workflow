@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	goplugin "github.com/GoCodeAlone/go-plugin"
 	"github.com/GoCodeAlone/workflow/plugin/external/sdk"
 	"golang.org/x/sys/unix"
 )
@@ -29,9 +30,11 @@ var manifestJSON []byte
 var manifest = sdk.MustEmbedManifest(manifestJSON)
 
 type provider struct {
-	once   sync.Once
-	late   *lateOutput
-	stdout io.Writer
+	once      sync.Once
+	late      *lateOutput
+	stdout    io.Writer
+	recordMu  sync.Mutex
+	recording *recordCompletionFixture
 }
 
 func (*provider) Manifest() sdk.PluginManifest {
@@ -53,7 +56,10 @@ func (p *provider) CreateStep(stepType, _ string, _ map[string]any) (sdk.StepIns
 		}
 		p.late = &lateOutput{writer: writer, release: make(chan struct{}), emitted: make(chan error, 1)}
 	})
-	return &recordStep{late: p.late}, nil
+	p.recordMu.Lock()
+	recording := p.recording
+	p.recordMu.Unlock()
+	return &recordStep{late: p.late, recording: recording}, nil
 }
 
 type lateOutput struct {
@@ -65,13 +71,19 @@ type lateOutput struct {
 }
 
 type recordStep struct {
-	late     *lateOutput
-	attempts atomic.Uint32
+	late      *lateOutput
+	attempts  atomic.Uint32
+	recording *recordCompletionFixture
 }
 
 func (s *recordStep) Execute(ctx context.Context, input map[string]any, prior map[string]map[string]any, _ map[string]any, metadata, config map[string]any) (*sdk.StepResult, error) {
 	mode, _ := config["mode"].(string)
 	auditPath, _ := config["audit_path"].(string)
+	if s.recording != nil {
+		if result, err, handled := s.recording.execute(ctx, mode, auditPath, prior); handled {
+			return result, err
+		}
+	}
 	switch mode {
 	case "composite", "composite-flaky", "composite-error", "composite-compensate", "composite-while":
 		return s.executeComposite(input, prior, metadata, config, mode, auditPath)
@@ -292,5 +304,9 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	sdk.Serve(&provider{}, sdk.WithManifestProvider(manifest))
+	opts := []sdk.ServeOption{sdk.WithManifestProvider(manifest)}
+	if goplugin.DirectProcessStdioRequested() {
+		opts = append(opts, sdk.WithRecordProducerLifecycle())
+	}
+	sdk.Serve(&provider{}, opts...)
 }

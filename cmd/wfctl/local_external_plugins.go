@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -8,6 +10,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/GoCodeAlone/workflow"
 	"github.com/GoCodeAlone/workflow/plugin"
@@ -59,12 +62,47 @@ func newLocalExternalPluginStdLogger(logger *slog.Logger) *log.Logger {
 }
 
 func loadPipelineExternalPlugins(eng *workflow.StdEngine, pluginDir string, names []string, logger *slog.Logger) (func(), error) {
+	manager, err := loadPipelinePluginManager(eng, pluginDir, names, logger, nil, os.Stdout, os.Stderr)
+	if err != nil {
+		return nil, err
+	}
+	return manager.Shutdown, nil
+}
+
+func loadPipelineRecordedPlugins(ctx context.Context, eng *workflow.StdEngine, pluginDir string, names []string, logger *slog.Logger) (func(context.Context) error, func(), error) {
+	stdout, stderr := new(pipelineRecordPluginOutput), new(pipelineRecordPluginOutput)
+	manager, err := loadPipelinePluginManager(eng, pluginDir, names, logger, ctx, stdout, stderr)
+	if err != nil {
+		return nil, nil, errors.Join(err, stdout.flush(os.Stdout), stderr.flush(os.Stderr))
+	}
+	var once sync.Once
+	var cleanupErr error
+	cleanup := func() {
+		once.Do(func() {
+			manager.Shutdown()
+			cleanupErr = errors.Join(stdout.flush(os.Stdout), stderr.flush(os.Stderr))
+		})
+	}
+	complete := func(ctx context.Context) error {
+		err := manager.FinishRecordCompletion(ctx)
+		cleanup()
+		return errors.Join(err, cleanupErr)
+	}
+	return complete, cleanup, nil
+}
+
+func loadPipelinePluginManager(eng *workflow.StdEngine, pluginDir string, names []string, logger *slog.Logger, recordCtx context.Context, stdout, stderr io.Writer) (*pluginexternal.ExternalPluginManager, error) {
 	installed, err := inspectPipelineInstallations(pluginDir)
 	if err != nil {
 		return nil, err
 	}
 	manager := pluginexternal.NewExternalPluginManager(pluginDir, newLocalExternalPluginStdLogger(logger))
-	manager.SetProcessOutput(os.Stdout, os.Stderr)
+	manager.SetProcessOutput(stdout, stderr)
+	if recordCtx != nil {
+		if err := manager.EnableRecordCompletion(recordCtx); err != nil {
+			return nil, err
+		}
+	}
 	for _, name := range names {
 		adapter, err := manager.LoadPlugin(name)
 		if err != nil {
@@ -90,7 +128,7 @@ func loadPipelineExternalPlugins(eng *workflow.StdEngine, pluginDir string, name
 		}
 		registerPipelineFailureFactories(eng, factories)
 	}
-	return manager.Shutdown, nil
+	return manager, nil
 }
 
 func validatePipelineRuntimeTypes(manifest *plugin.PluginManifest, factories map[string]plugin.StepFactory) error {

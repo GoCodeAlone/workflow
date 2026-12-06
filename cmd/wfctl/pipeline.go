@@ -117,6 +117,7 @@ func runPipelineRun(args []string) error {
 	resultStep := fs.String("result-step", "", "Literal reachable result step for record output")
 	recordPrefix := fs.String("record-prefix", "", "Success record prefix")
 	errorPrefix := fs.String("error-prefix", "", "Error record prefix")
+	completePluginOutput := fs.Bool("plugin-output-completion", false, "Require opt-in SDK producer sealing and direct process output completion (record mode only)")
 	var vars stringSliceFlag
 	fs.Var(&vars, "var", "Variable in key=value format (repeatable)")
 	fs.Usage = func() {
@@ -155,7 +156,7 @@ Options:
 		if err := validatePipelineRecordSelectors(*resultStep, *recordPrefix, *errorPrefix); err != nil {
 			return err
 		}
-	} else if *resultStep != "" || *recordPrefix != "" || *errorPrefix != "" {
+	} else if *completePluginOutput || *resultStep != "" || *recordPrefix != "" || *errorPrefix != "" {
 		return fmt.Errorf("record selectors require --output record")
 	}
 
@@ -180,7 +181,7 @@ Options:
 	}
 	if *outputMode == "record" {
 		return runPipelineRecord(pipelineRecordRequest{Pipeline: *pipelineName, ResultStep: *resultStep,
-			PluginDir: *pluginDir, Input: triggerData}, pipelineRecordOptions{ConfigPath: *configPath,
+			PluginDir: *pluginDir, Input: triggerData, CompletePluginOutput: *completePluginOutput}, pipelineRecordOptions{ConfigPath: *configPath,
 			SuccessPrefix: *recordPrefix, ErrorPrefix: *errorPrefix})
 	}
 

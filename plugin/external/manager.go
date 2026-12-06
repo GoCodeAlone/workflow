@@ -28,6 +28,7 @@ type ExternalPluginManager struct {
 	callbackServer *CallbackServer
 	processStdout  io.Writer
 	processStderr  io.Writer
+	recordProcess  *recordProcessMode
 
 	startPlugin func(name string) (*pluginLaunch, error)
 }
@@ -184,7 +185,11 @@ func (m *ExternalPluginManager) startPluginUnlocked(name string) (*pluginLaunch,
 	m.mu.RLock()
 	callbackServer := m.callbackServer
 	processStdout, processStderr := m.processStdout, m.processStderr
+	recordProcess := m.recordProcess
 	m.mu.RUnlock()
+	if recordProcess != nil && recordProcess.finished {
+		return nil, fmt.Errorf("recorded plugin session is already finished")
+	}
 
 	// Run the plugin subprocess with its own directory as the working directory.
 	// This ensures plugins that extract embedded assets (e.g. ui_dist/) write to
@@ -197,7 +202,7 @@ func (m *ExternalPluginManager) startPluginUnlocked(name string) (*pluginLaunch,
 		pluginStderr = processStderr
 	}
 
-	client := goplugin.NewClient(&goplugin.ClientConfig{
+	clientConfig := &goplugin.ClientConfig{
 		HandshakeConfig:  Handshake,
 		Plugins:          goplugin.PluginSet{"plugin": &GRPCPlugin{CallbackServer: callbackServer}},
 		Cmd:              cmd,
@@ -205,31 +210,49 @@ func (m *ExternalPluginManager) startPluginUnlocked(name string) (*pluginLaunch,
 		SyncStderr:       pluginStderr,
 		SyncStdout:       processStdout,
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-	})
+	}
+	if recordProcess != nil {
+		clientConfig.RequireDirectProcessStdio = true
+		clientConfig.ProcessStdio = &goplugin.ProcessStdioConfig{Stdout: recordProcess.stdout, Stderr: recordProcess.stderr}
+	}
+	client := goplugin.NewClient(clientConfig)
+	killClient := func() {
+		if recordProcess != nil {
+			recordProcess.closeConnections()
+		}
+		client.Kill()
+	}
 
 	// Connect to the plugin process via gRPC
 	rpcClient, err := client.Client()
 	if err != nil {
-		client.Kill()
+		killClient()
 		return nil, fmt.Errorf("connect to plugin %q: %w", name, err)
+	}
+
+	if recordProcess != nil {
+		if err := recordProcess.open(client, rpcClient); err != nil {
+			killClient()
+			return nil, fmt.Errorf("open plugin record session: %w", err)
+		}
 	}
 
 	// Dispense the plugin interface
 	raw, err := rpcClient.Dispense("plugin")
 	if err != nil {
-		client.Kill()
+		killClient()
 		return nil, fmt.Errorf("dispense plugin %q: %w", name, err)
 	}
 
 	pluginClient, ok := raw.(*PluginClient)
 	if !ok {
-		client.Kill()
+		killClient()
 		return nil, fmt.Errorf("plugin %q: dispensed object is not *PluginClient (got %T)", name, raw)
 	}
 
 	adapter, err := NewExternalPluginAdapter(name, pluginClient, manifest)
 	if err != nil {
-		client.Kill()
+		killClient()
 		return nil, fmt.Errorf("create adapter for plugin %q: %w", name, err)
 	}
 
@@ -268,6 +291,9 @@ func (w *pluginStderrForwarder) Write(p []byte) (int, error) {
 func (m *ExternalPluginManager) UnloadPlugin(name string) error {
 	m.opsMu.Lock()
 	defer m.opsMu.Unlock()
+	if m.recordProcess != nil {
+		return fmt.Errorf("recorded plugin sessions do not permit unload")
+	}
 
 	m.mu.Lock()
 	client, exists := m.clients[name]
@@ -290,6 +316,9 @@ func (m *ExternalPluginManager) UnloadPlugin(name string) error {
 func (m *ExternalPluginManager) ReloadPlugin(name string) (*ExternalPluginAdapter, error) {
 	m.opsMu.Lock()
 	defer m.opsMu.Unlock()
+	if m.recordProcess != nil {
+		return nil, fmt.Errorf("recorded plugin sessions do not permit reload")
+	}
 
 	m.mu.RLock()
 	oldClient, wasLoaded := m.clients[name]
@@ -368,7 +397,11 @@ func (m *ExternalPluginManager) Shutdown() {
 	m.mu.Lock()
 	clients := m.clients
 	m.clients = make(map[string]*goplugin.Client)
+	recordProcess := m.recordProcess
 	m.mu.Unlock()
+	if recordProcess != nil {
+		recordProcess.closeConnections()
+	}
 
 	for name, client := range clients {
 		m.logger.Printf("shutting down plugin %q", name)
