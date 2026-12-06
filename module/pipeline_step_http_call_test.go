@@ -1045,10 +1045,14 @@ func TestHTTPCallStep_OAuth2_InstanceURL_Cached(t *testing.T) {
 	}
 }
 
+// Keep this fixture's cache identity distinct across repeated runs in one process.
+var retry401InstanceURLTestSequence atomic.Uint64
+
 // TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL verifies that on a 401, the retry uses
 // an updated instance_url if the refreshed token response returns a new one.
 func TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL(t *testing.T) {
 	var tokenRequests int32
+	clientID := fmt.Sprintf("%s-%d", t.Name(), retry401InstanceURLTestSequence.Add(1))
 
 	// Two API servers represent two possible instance URLs.
 	// First call → server1 returns 401; second call (retry) → server2 returns 200.
@@ -1086,14 +1090,23 @@ func TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL(t *testing.T) {
 		"method": "GET",
 		"oauth2": map[string]any{
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "cid",
+			"client_id":     clientID,
 			"client_secret": "csec",
 		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("factory error: %v", err)
 	}
-	step.(*HTTPCallStep).httpClient = &http.Client{}
+	hs := step.(*HTTPCallStep)
+	hs.httpClient = &http.Client{}
+	cache, key, entry := globalOAuthCache, hs.auth.cacheKey, hs.oauthEntry
+	t.Cleanup(func() {
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		if cache.entries[key] == entry {
+			delete(cache.entries, key)
+		}
+	})
 
 	pc := NewPipelineContext(nil, nil)
 	result, err := step.Execute(context.Background(), pc)
