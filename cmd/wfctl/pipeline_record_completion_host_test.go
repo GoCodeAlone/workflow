@@ -13,7 +13,6 @@ func TestPipelineRecordHostCompletion(t *testing.T) {
 	root := pipelineRecordHostTempDir(t)
 	binary := filepath.Join(root, "wfctl")
 	buildPipelineRecordHostBinary(t, binary, ".")
-	configurePipelineRecordHostDocker(t, root)
 	for _, name := range []string{"late-benign-stderr", "legacy-capability-refusal", "unreleased-producer-refusal"} {
 		legacy := name == "legacy-capability-refusal"
 		unreleased := name == "unreleased-producer-refusal"
@@ -37,6 +36,9 @@ func TestPipelineRecordHostCompletion(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(installed, "plugin.json"), manifest, 0600); err != nil {
 				t.Fatal(err)
 			}
+			// Build fixtures before installing the synthetic HOME, which also
+			// changes Go's default GOPATH and module-cache location.
+			configurePipelineRecordHostDocker(t, caseRoot)
 			auditPath := filepath.Join(caseRoot, "completion")
 			config := filepath.Join(caseRoot, "completion.yaml")
 			const source = "modules: []\npipelines:\n  selected:\n    steps:\n      - name: arm\n        type: step.record_fixture\n        config:\n          mode: completion-arm\n          audit_path: '{{ .audit_path }}'\n      - name: result\n        type: step.record_fixture\n        config:\n          mode: completion-finish\n          audit_path: '{{ .audit_path }}'\n"

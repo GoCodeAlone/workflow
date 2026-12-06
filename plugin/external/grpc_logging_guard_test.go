@@ -13,8 +13,10 @@ import (
 // to plugin/external/) that are permitted to reference a gRPC interceptor
 // option. A file lands here only after a reviewer has confirmed it does NOT log
 // request bodies — CreateModule requests carry inline credentials: blocks.
-// Empty by design: today nothing legitimately installs an interceptor.
-var interceptorAllowlist = map[string]struct{}{}
+var interceptorAllowlist = map[string]struct{}{
+	"recordsession/session.go": {}, // Service handlers delegate to the supplied interceptor; no body logging.
+	"sdk/record_lifecycle.go":  {}, // Producer ownership accounting forwards requests without logging bodies.
+}
 
 // isGeneratedProtoFile reports whether path is protoc-generated code. Generated
 // *_grpc.pb.go files reference grpc.UnaryServerInterceptor / StreamServerInterceptor

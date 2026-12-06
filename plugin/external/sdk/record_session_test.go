@@ -217,7 +217,7 @@ func TestRecordSessionJoinersShareCompletion(t *testing.T) {
 
 func TestRecordSessionNilContextRefused(t *testing.T) {
 	s := newRecordSession()
-	requireRecordSessionError(t, s.join(nil), errRecordSessionContext)
+	requireRecordSessionError(t, s.join(nil), errRecordSessionContext) //nolint:staticcheck // SA1012: intentionally test nil-context rejection.
 	p := admitRecordSessionProducer(t, s, "normal")
 	requireRecordSessionError(t, p.finish(nil), nil)
 	s.seal()
