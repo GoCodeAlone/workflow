@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/GoCodeAlone/modular"
 	"github.com/GoCodeAlone/workflow"
@@ -16,16 +17,22 @@ import (
 )
 
 type pipelineRecordRequest struct {
-	Config      *config.WorkflowConfig `json:"config"`
-	Pipeline    string                 `json:"pipeline"`
-	ResultStep  string                 `json:"result_step"`
-	PluginDir   string                 `json:"plugin_dir"`
-	Input       map[string]any         `json:"input"`
-	ParentPID   int                    `json:"parent_pid"`
-	ParentStart string                 `json:"parent_start"`
+	Config               *config.WorkflowConfig `json:"config"`
+	Pipeline             string                 `json:"pipeline"`
+	ResultStep           string                 `json:"result_step"`
+	PluginDir            string                 `json:"plugin_dir"`
+	Input                map[string]any         `json:"input"`
+	ParentPID            int                    `json:"parent_pid"`
+	ParentStart          string                 `json:"parent_start"`
+	CompletePluginOutput bool                   `json:"complete_plugin_output"`
 }
 
-func executePipelineRecord(ctx context.Context, request pipelineRecordRequest) map[string]any {
+func executePipelineRecord(ctx context.Context, request pipelineRecordRequest) (envelope map[string]any) {
+	if request.CompletePluginOutput {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+	}
 	failure := func(code string) map[string]any {
 		return map[string]any{"status": "error", "code": code}
 	}
@@ -52,11 +59,41 @@ func executePipelineRecord(ctx context.Context, request pipelineRecordRequest) m
 		return failure("pipeline_failed")
 	}
 	registerPipelineFailureFactories(engine, builtin.StepFactories())
-	shutdown, err := loadPipelineExternalPlugins(engine, request.PluginDir, names, logger)
+	var shutdown func()
+	var complete func(context.Context) error
+	if request.CompletePluginOutput {
+		type loadedPlugins struct {
+			complete func(context.Context) error
+			shutdown func()
+		}
+		loaded, loadErr := runPipelineRecordPhaseValue(ctx, func() (loadedPlugins, error) {
+			complete, shutdown, err := loadPipelineRecordedPlugins(ctx, engine, request.PluginDir, names, logger)
+			return loadedPlugins{complete: complete, shutdown: shutdown}, err
+		})
+		complete, shutdown, err = loaded.complete, loaded.shutdown, loadErr
+	} else {
+		shutdown, err = loadPipelineExternalPlugins(engine, request.PluginDir, names, logger)
+	}
 	if err != nil {
 		return failure("pipeline_failed")
 	}
-	defer shutdown()
+	defer func() {
+		if !request.CompletePluginOutput {
+			shutdown()
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		// Always attempt owned cleanup, even when the join deadline is already
+		// cancelled. An unjoined operation remains in the record child's custody.
+		cleanup := newPipelineRecordPhase(func() (struct{}, error) {
+			shutdown()
+			return struct{}{}, nil
+		})
+		if _, err := cleanup.wait(cleanupCtx); err != nil {
+			envelope = failure("pipeline_failed")
+		}
+	}()
 	if err := engine.BuildFromConfig(closure.config); err != nil {
 		return failure("pipeline_failed")
 	}
@@ -67,6 +104,16 @@ func executePipelineRecord(ctx context.Context, request pipelineRecordRequest) m
 	pc, err := pipeline.Execute(ctx, request.Input)
 	if err != nil || ctx.Err() != nil {
 		return failure("pipeline_failed")
+	}
+	if complete != nil {
+		completionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := runPipelineRecordPhase(completionCtx, func() error {
+			return complete(completionCtx)
+		})
+		cancel()
+		if err != nil {
+			return failure("pipeline_failed")
+		}
 	}
 	output, exists := pc.StepOutputs[request.ResultStep]
 	if !exists {

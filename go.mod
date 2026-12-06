@@ -12,7 +12,7 @@ require (
 	charm.land/bubbles/v2 v2.1.1
 	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.5
-	github.com/GoCodeAlone/go-plugin v1.7.0
+	github.com/GoCodeAlone/go-plugin v1.8.0
 	github.com/GoCodeAlone/modular v1.13.6
 	github.com/GoCodeAlone/modular/modules/auth v1.19.0
 	github.com/GoCodeAlone/modular/modules/cache v1.19.0
