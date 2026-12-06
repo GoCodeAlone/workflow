@@ -21,6 +21,12 @@ import (
 func fixtureControlSource(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	fixtureControlPopulateSource(t, root)
+	return root
+}
+
+func fixtureControlPopulateSource(t *testing.T, root string) {
+	t.Helper()
 	for name, data := range map[string]string{
 		"go.mod":    "module fixture.control\n\ngo 1.26.5\n",
 		"main.go":   "package main\nimport (\"embed\"; \"fmt\")\nvar _ embed.FS\n//go:embed asset.txt\nvar asset string\nfunc main(){fmt.Print(asset)}\n",
@@ -28,7 +34,6 @@ func fixtureControlSource(t *testing.T) string {
 	} {
 		fixtureControlWrite(t, filepath.Join(root, name), data)
 	}
-	return root
 }
 
 func fixtureControlWrite(t *testing.T, path, data string) {
@@ -480,70 +485,97 @@ func TestFixtureBuildArtifactsFailureRetry(t *testing.T) {
 
 func TestFixtureBuildArtifactsConcurrentCancellation(t *testing.T) {
 	var c fixtureBuildArtifacts
-	t.Cleanup(func() { _ = c.close() })
-	root := fixtureControlSource(t)
+	ctx, cancelOwner := context.WithTimeout(t.Context(), 3*time.Minute)
+	waitCtx, cancelWaiter := context.WithCancel(ctx)
+	owned, err := os.MkdirTemp("", "wfctl-concurrent-control-")
+	if err != nil {
+		cancelWaiter()
+		cancelOwner()
+		t.Fatal(err)
+	}
 	started, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseOwner := func() { releaseOnce.Do(func() { close(release) }) }
+	lifecycle := fixtureControlLifecycle{
+		cancel:  func() { cancelWaiter(); cancelOwner() },
+		release: releaseOwner,
+		remove:  func() error { return errors.Join(c.close(), os.RemoveAll(owned)) },
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := lifecycle.close(cleanupCtx); err != nil {
+			t.Errorf("fixture cleanup incomplete; owned paths retained if not joined: %v", err)
+		}
+	})
+	// All source and consumer paths exist before work starts. Outputs stay
+	// outside the immutable fingerprint root. Only joined cleanup removes them.
+	root := filepath.Join(owned, "source")
+	fixtureControlPopulateSource(t, root)
+	outputRoot := filepath.Join(owned, "outputs")
+	if err := os.MkdirAll(outputRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ownerOutput := filepath.Join(outputRoot, "owner")
+	waitOutput := filepath.Join(outputRoot, "cancelled-waiter")
+	const callers = 6
+	outputs := make([]string, callers)
+	for i := range outputs {
+		outputs[i] = filepath.Join(outputRoot, fmt.Sprintf("waiter-%d", i))
+	}
 	var attempts atomic.Int32
 	run := func(cmd *exec.Cmd) ([]byte, error) {
 		if attempts.Add(1) == 1 {
 			close(started)
-			<-release
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 		}
 		return fixtureControlSentinel(cmd)
 	}
-	owner := filepath.Join(t.TempDir(), "owner")
-	done := make(chan error, 1)
-	go func() {
-		_, err := c.build(t.Context(), fixtureControlCommand(t.Context(), root, owner), root, owner, run)
-		done <- err
-	}()
-	<-started
-	ctx, cancel := context.WithCancel(t.Context())
-	waitOutput := filepath.Join(t.TempDir(), "cancelled-waiter")
-	waitCmd := fixtureControlCommand(ctx, root, waitOutput)
-	key, outputIndex, err := fixtureBuildKey(t.Context(), waitCmd, root)
+	owner := lifecycle.start(func() error {
+		_, err := c.build(ctx, fixtureControlCommand(ctx, root, ownerOutput), root, ownerOutput, run)
+		return err
+	})
+	if err := fixtureControlAwaitReady(ctx, started, owner); err != nil {
+		t.Fatalf("owner did not reach the publication gate: %v", err)
+	}
+	waitCmd := fixtureControlCommand(waitCtx, root, waitOutput)
+	key, outputIndex, err := fixtureBuildKey(ctx, waitCmd, root)
 	if err != nil {
-		close(release)
 		t.Fatal(err)
 	}
-	waitDone := make(chan error, 1)
 	waiting := make(chan struct{})
-	waitContext := &fixtureControlWaitContext{Context: ctx, waiting: waiting}
-	go func() {
+	waitContext := &fixtureControlWaitContext{Context: waitCtx, waiting: waiting}
+	waiter := lifecycle.start(func() error {
 		_, err := c.buildKey(waitContext, waitCmd, key, outputIndex, waitOutput, run)
-		waitDone <- err
-	}()
-	<-waiting
-	cancel()
-	if err := <-waitDone; !errors.Is(err, context.Canceled) {
+		return err
+	})
+	if err := fixtureControlAwaitReady(ctx, waiting, waiter); err != nil {
+		t.Fatalf("waiter did not enter the cache wait: %v", err)
+	}
+	cancelWaiter()
+	if err := waiter.wait(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled waiter consumed/build artifact: %v", err)
 	}
 	if _, err := os.Stat(waitOutput); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("cancelled waiter created executable: %v", err)
 	}
-	const callers = 6
-	outputs := make([]string, callers)
-	for i := range outputs {
-		outputs[i] = filepath.Join(t.TempDir(), "waiter")
-	}
-	var wg sync.WaitGroup
-	errs := make(chan error, callers)
+	consumers := make([]*fixtureControlOperation, 0, callers)
 	for _, output := range outputs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, err := c.build(t.Context(), fixtureControlCommand(t.Context(), root, output), root, output, run)
-			errs <- err
-		}()
+		consumers = append(consumers, lifecycle.start(func() error {
+			_, err := c.build(ctx, fixtureControlCommand(ctx, root, output), root, output, run)
+			return err
+		}))
 	}
-	close(release)
-	if err := <-done; err != nil {
+	releaseOwner()
+	if err := owner.wait(ctx); err != nil {
 		t.Error(err)
 	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
+	for _, consumer := range consumers {
+		if err := consumer.wait(ctx); err != nil {
 			t.Error(err)
 		}
 	}
@@ -557,6 +589,227 @@ type fixtureControlWaitContext struct {
 	context.Context
 	waiting chan struct{}
 	once    sync.Once
+}
+
+var errFixtureControlEarlyCompletion = errors.New("fixture operation completed before readiness")
+
+type fixtureControlOperation struct {
+	done chan struct{}
+	err  error // Read only after done is observed.
+}
+
+type fixtureControlLifecycle struct {
+	operations []*fixtureControlOperation // Owned by the test goroutine until close.
+	cancel     func()
+	release    func()
+	remove     func() error
+	closeOnce  sync.Once
+	closeErr   error
+}
+
+func (l *fixtureControlLifecycle) start(run func() error) *fixtureControlOperation {
+	op := &fixtureControlOperation{done: make(chan struct{})}
+	l.operations = append(l.operations, op)
+	go func() {
+		op.err = run()
+		close(op.done)
+	}()
+	return op
+}
+
+func (op *fixtureControlOperation) wait(ctx context.Context) error {
+	select {
+	case <-op.done:
+		return op.err
+	default:
+	}
+	select {
+	case <-op.done:
+		return op.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func fixtureControlAwaitReady(ctx context.Context, ready <-chan struct{}, op *fixtureControlOperation) error {
+	early := func() error { return errors.Join(errFixtureControlEarlyCompletion, op.err) }
+	select {
+	case <-op.done:
+		return early()
+	default:
+	}
+	select {
+	case <-ready:
+		select {
+		case <-op.done:
+			return early()
+		default:
+			return nil
+		}
+	case <-op.done:
+		return early()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l *fixtureControlLifecycle) close(ctx context.Context) error {
+	l.closeOnce.Do(func() {
+		l.cancel()
+		l.release()
+		// Operation failures remain available to assertions. Cleanup requires
+		// completion, not a successful result, before it may remove storage.
+		for i, op := range l.operations {
+			select {
+			case <-op.done:
+				continue
+			default:
+			}
+			select {
+			case <-op.done:
+			case <-ctx.Done():
+				l.closeErr = fmt.Errorf("join fixture operation %d: %w", i, ctx.Err())
+				return
+			}
+		}
+		l.closeErr = l.remove()
+	})
+	return l.closeErr
+}
+
+func TestFixtureBuildArtifactsLifecycleEarlyCompletion(t *testing.T) {
+	failure := errors.New("benign failure before readiness")
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{{"success", nil}, {"failure", failure}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var l fixtureControlLifecycle
+			op := l.start(func() error { return tc.err })
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := op.wait(ctx); !errors.Is(err, tc.err) {
+				t.Fatalf("early operation result changed: %v", err)
+			}
+			// Completion is observed before the readiness check: the deadline
+			// only bounds a broken check; it does not establish the ordering.
+			err := fixtureControlAwaitReady(ctx, make(chan struct{}), op)
+			if !errors.Is(err, errFixtureControlEarlyCompletion) || tc.err != nil && !errors.Is(err, tc.err) {
+				t.Fatalf("early completion was not reported: %v", err)
+			}
+		})
+	}
+}
+
+func TestFixtureBuildArtifactsLifecycleCleanupJoins(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	release, stopping, finish := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var releaseOnce, finishOnce sync.Once
+	releaseOwner := func() { releaseOnce.Do(func() { close(release) }) }
+	finishOwner := func() { finishOnce.Do(func() { close(finish) }) }
+	var canceled, released, removed atomic.Int32
+	var releasedBeforeCancel atomic.Bool
+	var op *fixtureControlOperation
+	l := fixtureControlLifecycle{
+		cancel: func() { canceled.Add(1); cancel() },
+		release: func() {
+			if ctx.Err() == nil {
+				releasedBeforeCancel.Store(true)
+			}
+			released.Add(1)
+			releaseOwner()
+		},
+		remove: func() error {
+			removed.Add(1)
+			select {
+			case <-op.done:
+				return nil
+			default:
+				return errors.New("fixture storage removed before operation joined")
+			}
+		},
+	}
+	op = l.start(func() error {
+		<-ctx.Done()
+		<-release
+		close(stopping)
+		<-finish
+		return errors.New("benign operation failure during cleanup")
+	})
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cleanupCancel()
+	joining := make(chan struct{})
+	joinContext := &fixtureControlWaitContext{Context: cleanupCtx, waiting: joining}
+	closed := make(chan struct{})
+	var closeErr error
+	go func() {
+		closeErr = l.close(joinContext)
+		close(closed)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		releaseOwner()
+		finishOwner()
+		joinCtx, joinCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer joinCancel()
+		select {
+		case <-op.done:
+		case <-joinCtx.Done():
+			t.Error("cleanup control operation did not stop")
+		}
+		select {
+		case <-closed:
+		case <-joinCtx.Done():
+			t.Error("cleanup control did not return")
+		}
+	})
+	select {
+	case <-stopping:
+	case <-cleanupCtx.Done():
+		t.Fatal("cleanup did not cancel and release its operation")
+	}
+	select {
+	case <-joining:
+	case <-closed:
+		t.Fatal("cleanup returned before joining its operation")
+	case <-cleanupCtx.Done():
+		t.Fatal("cleanup did not enter its join")
+	}
+	if removed.Load() != 0 || releasedBeforeCancel.Load() {
+		t.Fatal("cleanup did not preserve cancel, release, join, remove ordering")
+	}
+	finishOwner()
+	select {
+	case <-closed:
+		if closeErr != nil {
+			t.Fatal(closeErr)
+		}
+	case <-cleanupCtx.Done():
+		t.Fatal("cleanup did not join its operation")
+	}
+	if err := l.close(cleanupCtx); err != nil || canceled.Load() != 1 || released.Load() != 1 || removed.Load() != 1 {
+		t.Fatal("fixture cleanup was not idempotent")
+	}
+}
+
+func TestFixtureBuildArtifactsLifecycleIncompleteJoinRetainsStorage(t *testing.T) {
+	finish := make(chan struct{})
+	var removed bool
+	l := fixtureControlLifecycle{cancel: func() {}, release: func() {}, remove: func() error { removed = true; return nil }}
+	op := l.start(func() error { <-finish; return nil })
+	t.Cleanup(func() {
+		close(finish)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := op.wait(ctx); err != nil {
+			t.Errorf("retained operation did not stop: %v", err)
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := l.close(ctx); !errors.Is(err, context.Canceled) || removed {
+		t.Fatalf("incomplete join removed storage or lost its failure: %v", err)
+	}
 }
 
 func (c *fixtureControlWaitContext) Done() <-chan struct{} {
