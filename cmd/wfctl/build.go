@@ -46,6 +46,7 @@ func runBuild(args []string) error {
 		only            string
 		skip            string
 		tag             string
+		metadataDir     string
 		format          string
 		noPush          bool
 		envName         string
@@ -57,6 +58,7 @@ func runBuild(args []string) error {
 	fs.StringVar(&only, "only", "", "Build only targets matching this name (comma-separated)")
 	fs.StringVar(&skip, "skip", "", "Skip targets matching this name (comma-separated)")
 	fs.StringVar(&tag, "tag", "", "Override image tag for all container targets")
+	fs.StringVar(&metadataDir, "metadata-dir", "", "Fresh directory outside the build context for Buildx metadata")
 	fs.StringVar(&format, "format", "table", "Output format: table | json | yaml")
 	fs.BoolVar(&noPush, "no-push", false, "Build but do not push images to registries")
 	fs.BoolVar(&fallbackGoBuild, "fallback-go-build", false, "Run go build ./... when ci.build has no build targets")
@@ -80,6 +82,11 @@ func runBuild(args []string) error {
 	if err != nil {
 		return fmt.Errorf("wfctl build: load config: %w", err)
 	}
+	if metadataDir != "" {
+		if err := validateBuildMetadataTargets(cfg, buildOpts{only: splitCSV(only), skip: splitCSV(skip)}); err != nil {
+			return err
+		}
+	}
 	if cfg.CI == nil || cfg.CI.Build == nil || !hasConfiguredBuildTargets(cfg.CI.Build) {
 		if fallbackGoBuild {
 			return runDefaultGoBuild(dryRun)
@@ -89,14 +96,15 @@ func runBuild(args []string) error {
 	}
 
 	return runBuildOrchestrate(cfg, buildOpts{
-		dryRun:  dryRun,
-		only:    splitCSV(only),
-		skip:    splitCSV(skip),
-		tag:     tag,
-		format:  format,
-		noPush:  noPush,
-		envName: envName,
-		cfgPath: cfgPath,
+		dryRun:      dryRun,
+		only:        splitCSV(only),
+		skip:        splitCSV(skip),
+		tag:         tag,
+		format:      format,
+		noPush:      noPush,
+		envName:     envName,
+		cfgPath:     cfgPath,
+		metadataDir: metadataDir,
 	})
 }
 
@@ -121,19 +129,32 @@ func runDefaultGoBuild(dryRun bool) error {
 
 // buildOpts carries parsed build flags for use across subcommands.
 type buildOpts struct {
-	dryRun  bool
-	only    []string
-	skip    []string
-	tag     string
-	format  string
-	noPush  bool
-	envName string
-	cfgPath string
+	dryRun      bool
+	only        []string
+	skip        []string
+	tag         string
+	format      string
+	noPush      bool
+	envName     string
+	cfgPath     string
+	metadataDir string
 }
 
 // runBuildOrchestrate chains all target-type sub-handlers: go → ui → image → push.
 // Honors --only, --skip, --no-push. Behavior is wired fully in T19.
 func runBuildOrchestrate(cfg *config.WorkflowConfig, opts buildOpts) error {
+	return runBuildOrchestrateWithImages(cfg, opts, runBuildImage)
+}
+
+func runBuildOrchestrateWithImages(cfg *config.WorkflowConfig, opts buildOpts, images func([]string) error) error {
+	if opts.metadataDir != "" {
+		if err := validateBuildMetadataTargets(cfg, opts); err != nil {
+			return err
+		}
+		if _, err := buildMetadataPath(opts.metadataDir); err != nil {
+			return err
+		}
+	}
 	build := cfg.CI.Build
 
 	// Detect hardened mode once; with buildx (docker-container driver) the push
@@ -184,6 +205,9 @@ func runBuildOrchestrate(cfg *config.WorkflowConfig, opts buildOpts) error {
 	// Container image targets.
 	if len(build.Containers) > 0 {
 		imgArgs := []string{}
+		if opts.metadataDir != "" {
+			imgArgs = append(imgArgs, "--metadata-dir", opts.metadataDir)
+		}
 		if opts.cfgPath != "" {
 			imgArgs = append(imgArgs, "--config", opts.cfgPath)
 		}
@@ -206,7 +230,7 @@ func runBuildOrchestrate(cfg *config.WorkflowConfig, opts buildOpts) error {
 		if !opts.noPush && hardened {
 			imgArgs = append(imgArgs, "--push")
 		}
-		if err := runBuildImage(imgArgs); err != nil {
+		if err := images(imgArgs); err != nil {
 			return err
 		}
 	}

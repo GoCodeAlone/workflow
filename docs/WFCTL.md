@@ -1782,6 +1782,33 @@ those values from command output and GitHub step summaries.
 
 ---
 
+### Buildx metadata for container builds
+
+`wfctl build --metadata-dir /owned/output/new-build` and
+`wfctl build image --metadata-dir /owned/output/new-build` optionally retain
+Buildx JSON metadata. The directory must not exist, its parent must exist, and
+it must be outside the current working directory (the container build context).
+Only selected, distinctly named, local Dockerfile targets with
+`ci.build.security.hardened: true` are supported. Existing flags, tags, secrets,
+contexts and push/load behavior are unchanged. `--only` and `--skip` determine
+which containers the record covers. Dry-run creates no files and runs no commands.
+
+Each build receives a fresh `build-NNNN.json` path. After every selected build
+succeeds and its root digest agrees with its descriptor, `builds.json` is written
+atomically with `complete: true`. Missing, malformed or inconsistent metadata
+fails the command. Each raw JSON file is limited to 1 MiB. On failure the output directory may contain partial raw
+metadata, but no completion record. Use a new directory for a retry; builds or
+pushes already performed are not rolled back.
+
+The caller must own and protect the parent directory. On Unix, wfctl creates
+the output directory with mode 0700. Windows inherits the parent ACL; wfctl
+does not configure Windows ACLs. Treat raw Buildx metadata as sensitive:
+it can contain provenance, build arguments and local paths. The completion record
+contains only selected target names, emitted tags, metadata filenames and root
+descriptors. It is unsigned local build evidence, not verification of source,
+registry availability, runnable platform manifests, signatures or deployment
+readiness. The metadata flag does not change any signing or release policy.
+
 ### `build-ui`
 
 Build the application UI using the detected package manager and framework. Runs `npm install` (or `npm ci`), `npm run build`, and validates the output.

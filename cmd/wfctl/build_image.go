@@ -21,12 +21,18 @@ func runBuildImage(args []string) error {
 }
 
 func runBuildImageWithOutput(args []string, out io.Writer) error {
+	return runBuildImageWithRunner(args, out, (*exec.Cmd).Run)
+}
+
+// The runner is invocation-local; tests never need a Docker executable.
+func runBuildImageWithRunner(args []string, out io.Writer, run func(*exec.Cmd) error) error {
 	fs := flag.NewFlagSet("build image", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "Config file")
 	dryRun := fs.Bool("dry-run", false, "Print planned actions without executing")
 	tagOverride := fs.String("tag", "", "Override image tag for all containers")
 	only := fs.String("only", "", "Build only containers matching this name (comma-separated)")
 	skip := fs.String("skip", "", "Skip containers matching this name (comma-separated)")
+	metadataDir := fs.String("metadata-dir", "", "Fresh directory outside the build context for Buildx metadata")
 	pushImages := fs.Bool("push", false, "Push images directly via buildx (hardened mode: adds --push to buildx; non-hardened: no effect, separate push step handles it)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -52,6 +58,16 @@ func runBuildImageWithOutput(args []string, out io.Writer) error {
 	cfg, err := config.LoadFromFile(*cfgPath)
 	if err != nil {
 		return fmt.Errorf("wfctl build image: load: %w", err)
+	}
+	var metadata *buildMetadataSession
+	if *metadataDir != "" {
+		if err := validateBuildMetadataTargets(cfg, filter); err != nil {
+			return err
+		}
+		metadata, err = newBuildMetadataSession(*metadataDir, *dryRun)
+		if err != nil {
+			return err
+		}
 	}
 	if cfg.CI == nil || cfg.CI.Build == nil || len(cfg.CI.Build.Containers) == 0 {
 		fmt.Println("wfctl build image: no containers defined")
@@ -91,15 +107,38 @@ func runBuildImageWithOutput(args []string, out io.Writer) error {
 				return fmt.Errorf("ko build %q: %w", ctr.Name, err)
 			}
 		default: // dockerfile
-			if err := buildWithDockerfile(ctr, tag, *dryRun, hardened, *pushImages, cfg.CI.Registries, out); err != nil {
+			metadataFile := ""
+			if metadata != nil {
+				metadataFile = metadata.nextPath()
+			}
+			if err := buildWithDockerfileRunner(ctr, tag, *dryRun, hardened, *pushImages, cfg.CI.Registries, out, metadataFile, run); err != nil {
 				return fmt.Errorf("dockerfile build %q: %w", ctr.Name, err)
 			}
+			if metadata != nil && *dryRun {
+				metadata.targets = append(metadata.targets, buildMetadataTarget{Name: ctr.Name})
+			}
+			if metadata != nil && !*dryRun {
+				refs := []string{imageRefForContainer(ctr, tag, cfg.CI.Registries)}
+				if *pushImages && len(ctr.PushTo) > 0 {
+					refs = append(refs, allImageRefsForContainer(ctr, tag, cfg.CI.Registries)[1:]...)
+				}
+				if err := metadata.record(ctr.Name, refs); err != nil {
+					return err
+				}
+			}
 		}
+	}
+	if metadata != nil && !*dryRun {
+		return metadata.complete()
 	}
 	return nil
 }
 
 func buildWithDockerfile(ctr config.CIContainerTarget, tag string, dryRun bool, hardened bool, push bool, registries []config.CIRegistry, out io.Writer) error {
+	return buildWithDockerfileRunner(ctr, tag, dryRun, hardened, push, registries, out, "", (*exec.Cmd).Run)
+}
+
+func buildWithDockerfileRunner(ctr config.CIContainerTarget, tag string, dryRun, hardened, push bool, registries []config.CIRegistry, out io.Writer, metadataFile string, run func(*exec.Cmd) error) error {
 	dockerfile := ctr.Dockerfile
 	if dockerfile == "" {
 		dockerfile = "Dockerfile"
@@ -178,6 +217,9 @@ func buildWithDockerfile(ctr config.CIContainerTarget, tag string, dryRun bool, 
 		}
 	}
 
+	if metadataFile != "" {
+		args = append(args, "--metadata-file", metadataFile)
+	}
 	args = append(args, ".")
 
 	if dryRun {
@@ -188,9 +230,15 @@ func buildWithDockerfile(ctr config.CIContainerTarget, tag string, dryRun bool, 
 	if hardened {
 		// buildx with the docker-container driver is required for attestation flags.
 		// Verify a non-default builder is active; the default "docker" driver rejects --provenance.
-		if err := exec.Command("docker", "buildx", "inspect", "--bootstrap").Run(); err != nil {
+		if err := run(exec.Command("docker", "buildx", "inspect", "--bootstrap")); err != nil {
 			return fmt.Errorf("hardened build requires docker buildx: run 'docker buildx create --use' "+
 				"or add '%s' to your CI workflow (%w)", githubActionsDockerSetupBuildxRef, err)
+		}
+	}
+
+	if metadataFile != "" {
+		if _, err := os.Lstat(metadataFile); !os.IsNotExist(err) {
+			return errBuildMetadata
 		}
 	}
 
@@ -199,7 +247,7 @@ func buildWithDockerfile(ctr config.CIContainerTarget, tag string, dryRun bool, 
 	cmd.Stdout = out
 	cmd.Stderr = out
 	cmd.Env = append(os.Environ(), "DOCKER_BUILDKIT=1")
-	return cmd.Run()
+	return run(cmd)
 }
 
 func buildWithKo(ctr config.CIContainerTarget, tag string, dryRun bool, out io.Writer) error {
