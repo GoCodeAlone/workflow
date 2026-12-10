@@ -310,7 +310,7 @@
         },
         {
           "path": "scripts/test-check-public-workflow-policy.sh",
-          "sha256": "7e58e758008b708602369b6ab1152950ed7d741f065c947c87ea518943c09800"
+          "sha256": "e33e38f02b46d8d1d853621843ff559eaa70111631dec6b011602c6b7efff192"
         }
       ],
       "state": "staged"
