@@ -258,13 +258,13 @@ func (s *BuildBinaryStep) generateMainGo() string {
 	sb.WriteString("\tctx, cancel := context.WithCancel(context.Background())\n")
 	sb.WriteString("\tdefer cancel()\n\n")
 
+	sb.WriteString("\tsigCh := make(chan os.Signal, 1)\n")
+	sb.WriteString("\tsignal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)\n")
 	sb.WriteString("\tif err := engine.Start(ctx); err != nil {\n")
 	sb.WriteString("\t\tfmt.Fprintf(os.Stderr, \"start engine: %v\\n\", err)\n")
 	sb.WriteString("\t\tos.Exit(1)\n")
 	sb.WriteString("\t}\n\n")
 
-	sb.WriteString("\tsigCh := make(chan os.Signal, 1)\n")
-	sb.WriteString("\tsignal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)\n")
 	sb.WriteString("\t<-sigCh\n\n")
 
 	sb.WriteString("\tcancel()\n")
