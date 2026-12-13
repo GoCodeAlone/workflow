@@ -128,5 +128,11 @@
     "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
     "state": "staged",
     "presence": "present"
+  },
+  {
+    "path": ".github/workflows/release.yml",
+    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "state": "staged",
+    "presence": "present"
   }
 ]
