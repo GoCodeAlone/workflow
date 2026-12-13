@@ -18,7 +18,6 @@ func TestPipelineRecordHostCompletion(t *testing.T) {
 		unreleased := name == "unreleased-producer-refusal"
 		t.Run(name, func(t *testing.T) {
 			caseRoot := pipelineRecordHostTempDir(t)
-			t.Setenv("XDG_STATE_HOME", filepath.Join(caseRoot, "state"))
 			pluginDir := filepath.Join(caseRoot, "plugins")
 			installed := filepath.Join(pluginDir, "record-fixture")
 			if err := os.MkdirAll(installed, 0700); err != nil {
@@ -29,6 +28,7 @@ func TestPipelineRecordHostCompletion(t *testing.T) {
 				target = "./testdata/pipeline-record/legacy-plugin"
 			}
 			buildPipelineRecordHostBinary(t, filepath.Join(installed, "record-fixture"), target)
+			t.Setenv("XDG_STATE_HOME", filepath.Join(caseRoot, "state"))
 			manifest, err := os.ReadFile("testdata/pipeline-record/plugin/plugin.json")
 			if err != nil {
 				t.Fatal(err)
