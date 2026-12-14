@@ -6,7 +6,7 @@ require github.com/GoCodeAlone/workflow v0.0.0
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
-	github.com/GoCodeAlone/go-plugin v1.7.0 // indirect
+	github.com/GoCodeAlone/go-plugin v1.8.0 // indirect
 	github.com/GoCodeAlone/modular v1.13.6 // indirect
 	github.com/GoCodeAlone/yaegi v0.17.2 // indirect
 	github.com/cloudevents/sdk-go/v2 v2.16.2 // indirect
@@ -29,7 +29,7 @@ require (
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
