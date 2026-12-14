@@ -323,6 +323,11 @@ The following packages are **not part of the stable public API**. They may chang
 | `github.com/GoCodeAlone/workflow/plugin/external` | gRPC-based external plugin protocol. Wire format may change. |
 | `github.com/GoCodeAlone/workflow/plugin/sdk` | Plugin scaffolding/generation tools. Internal CLI tooling only. |
 
+The Copilot Technical Preview does not currently supply a permission policy for
+real sessions. Generation refuses before SDK connection or runtime startup when
+that policy is absent. Constructing or registering the optional client remains
+lazy; this does not enable real Copilot generation.
+
 ---
 
 ## Semver Policy
