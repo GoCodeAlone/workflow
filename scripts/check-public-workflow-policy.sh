@@ -74,8 +74,8 @@ verify_policytool_file() {
 
 verify_policytool() {
   verify_policytool_layout
-  verify_policytool_file main.go 9c38f6e1a92d34d31cd73ba2bd2b092216ab9c115af79a0ef5ec13343c4f4d2d
-  verify_policytool_file main_test.go fadde1edd916918a69f912177a74565a6138ed935aae3509d7c6082924467778
+  verify_policytool_file main.go 3f055410b81ac7da16ab3ccfe30427e8ba57d0887439a6f5cf892caae2f3a1af
+  verify_policytool_file main_test.go 4befc7ededb99feb38585e646da0c535e7dc5e88cfd7a1358fe1d9a198214ef7
   verify_policytool_file go.mod 65717c7073e6a6532e6e687ada4bed681081b3c9c565f78b84560e89005353b4
   verify_policytool_file go.sum 790ef858e5aeed12269a69e764ac69c02c3877678b0e7d9384ad3728b6e09f6c
 }
