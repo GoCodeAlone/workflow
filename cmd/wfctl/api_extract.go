@@ -60,6 +60,8 @@ func runAPIExtract(args []string) error {
 	fs.Var(&servers, "server", "Server URL to include (repeatable)")
 	output := fs.String("output", "", "Write to file instead of stdout")
 	includeSchemas := fs.Bool("include-schemas", true, "Attempt to infer request/response schemas from step types")
+	var responseContract responseContractFlag
+	fs.Var(&responseContract, "response-contract", "Read an authored OpenAPI response subset from a JSON file")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: wfctl api extract [options] <config.yaml>
 
@@ -131,6 +133,12 @@ Options:
 				Version: *version,
 			},
 			Paths: make(map[string]*module.OpenAPIPath),
+		}
+	}
+
+	if responseContract.seen {
+		if err := applyResponseContractFile(spec, cfg, responseContract.path, *output); err != nil {
+			return err
 		}
 	}
 
