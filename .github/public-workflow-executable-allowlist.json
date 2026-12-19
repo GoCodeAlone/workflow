@@ -115,7 +115,7 @@
     "path": "scripts/release-tag-canary.sh",
     "workflowPath": ".github/workflows/release-tag-canary.yml",
     "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
-    "sha256": "17dd1aede5b12332a54cabdbeb8d7f76c844e82c83873f4fc854c1baa7d2f698",
+    "sha256": "de4a3b6630abc4a462d0ca3b2c1ffcfa07112c4c5e29d0ceeb8be46fb8f39dd4",
     "state": "staged",
     "rationale": "Exact wrapper transitively pins standalone Go canary source."
   }

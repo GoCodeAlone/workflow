@@ -33,7 +33,7 @@ func newFixture() *fixture {
 }
 func (f *fixture) call(ctx context.Context, method, path string, body, out any) (int, error) {
 	if f.mode == "no-permissions" {
-		return 403, refused
+		return 403, errRefused
 	}
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
@@ -46,7 +46,7 @@ func (f *fixture) call(ctx context.Context, method, path string, body, out any) 
 		}
 		b := body.(map[string]string)
 		if b["sha"] != testSHA || !strings.HasPrefix(b["ref"], "refs/tags/release-canary-") {
-			return 0, refused
+			return 0, errRefused
 		}
 		f.tagged = true
 		_, e := send(map[string]any{"ref": b["ref"], "object": map[string]string{"type": "commit", "sha": testSHA}})
@@ -67,7 +67,7 @@ func (f *fixture) call(ctx context.Context, method, path string, body, out any) 
 			return 404, nil
 		}
 		if f.mode == "lost-readback" {
-			return 0, refused
+			return 0, errRefused
 		}
 		return send(map[string]any{"ref": "refs/tags/" + strings.Split(path, "/git/ref/tags/")[1], "object": map[string]string{"type": "commit", "sha": testSHA}})
 	case strings.Contains(path, "/jobs?"):
@@ -83,7 +83,7 @@ func (f *fixture) call(ctx context.Context, method, path string, body, out any) 
 	case strings.Contains(path, "/actions/workflows/"):
 		return send(map[string]any{"id": workflowID, "path": ".github/workflows/ci.yml", "state": "active"})
 	}
-	return 0, refused
+	return 0, errRefused
 }
 func TestCanaryExactAndRefusals(t *testing.T) {
 	for _, mode := range []string{"exact", "no-permissions", "detail-wrong-id", "head", "unprotected", "exists", "wrong-repo", "wrong-workflow", "wrong-event", "wrong-branch", "wrong-path", "pending", "failed", "wrong-attempt", "missing-job", "duplicate-job", "failed-job", "wrong-job-sha", "wrong-job-run", "lost-post", "lost-readback"} {
