@@ -22,7 +22,8 @@ import (
 type grpcServer struct {
 	pb.UnimplementedPluginServiceServer
 
-	provider PluginProvider
+	provider  PluginProvider
+	recording *recordProducerLifecycle
 
 	mu              sync.RWMutex
 	modules         map[string]ModuleInstance
