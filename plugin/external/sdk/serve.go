@@ -9,6 +9,7 @@ import (
 	pluginpkg "github.com/GoCodeAlone/workflow/plugin"
 	"github.com/GoCodeAlone/workflow/plugin/external/contract"
 	pb "github.com/GoCodeAlone/workflow/plugin/external/proto"
+	"github.com/GoCodeAlone/workflow/plugin/external/recordsession"
 	"google.golang.org/grpc"
 )
 
@@ -95,8 +96,9 @@ func Serve(provider PluginProvider, opts ...ServeOption) {
 	}
 
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: contract.Handshake,
-		GRPCServer:      goplugin.DefaultGRPCServer,
+		HandshakeConfig:    contract.Handshake,
+		DirectProcessStdio: server.recording != nil,
+		GRPCServer:         server.transportServer,
 		Plugins: goplugin.PluginSet{
 			"plugin": &servePlugin{server: server},
 		},
@@ -114,6 +116,9 @@ type servePlugin struct {
 // service on the first incoming request that carries the broker ID.
 func (p *servePlugin) GRPCServer(broker *goplugin.GRPCBroker, s *grpc.Server) error {
 	pb.RegisterPluginServiceServer(s, p.server)
+	if p.server.recording != nil {
+		recordsession.Register(s, p.server.recording)
+	}
 	p.server.setBroker(broker)
 	return nil
 }

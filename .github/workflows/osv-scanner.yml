@@ -36,7 +36,7 @@ jobs:
         persist-credentials: false
 
     - name: Scan dependency manifests
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:48406c58197201fe55e56615ad9d414f85063da320e204d0b0ed460fb3908dba # v2.3.8
+      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
       continue-on-error: true
       with:
         args: >-
@@ -49,7 +49,7 @@ jobs:
           ./
 
     - name: Build SARIF report
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:48406c58197201fe55e56615ad9d414f85063da320e204d0b0ed460fb3908dba # v2.3.8
+      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
       with:
         entrypoint: /root/osv-reporter
         args: >-
@@ -108,7 +108,7 @@ jobs:
         git checkout --detach "$BASE_SHA"
 
     - name: Scan existing dependency manifests
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:48406c58197201fe55e56615ad9d414f85063da320e204d0b0ed460fb3908dba # v2.3.8
+      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
       continue-on-error: true
       with:
         args: >-
@@ -124,7 +124,7 @@ jobs:
       run: git checkout --force "$GITHUB_SHA"
 
     - name: Scan candidate dependency manifests
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:48406c58197201fe55e56615ad9d414f85063da320e204d0b0ed460fb3908dba # v2.3.8
+      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
       continue-on-error: true
       with:
         args: >-
@@ -137,7 +137,7 @@ jobs:
           ./
 
     - name: Build differential SARIF report
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:48406c58197201fe55e56615ad9d414f85063da320e204d0b0ed460fb3908dba # v2.3.8
+      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
       with:
         entrypoint: /root/osv-reporter
         args: >-
