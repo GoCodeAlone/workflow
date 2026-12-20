@@ -710,6 +710,9 @@ func TestPluginRegistrySync_AssetBinaryName(t *testing.T) {
 
 func TestPluginRegistrySync_ApplyFixIncludesDownloadChecksums(t *testing.T) {
 	restoreRegistrySyncTestHooks(t)
+	registrySyncFetchPluginJSON = func(string, string) (map[string]any, error) {
+		return nil, nil
+	}
 
 	registrySyncReleaseDownloads = func(ghRepo, tag string) ([]releaseAsset, error) {
 		if ghRepo != "owner/repo" || tag != "v1.2.3" {
@@ -752,6 +755,9 @@ func TestPluginRegistrySync_ApplyFixIncludesDownloadChecksums(t *testing.T) {
 
 func TestPluginRegistrySync_ApplyFixPreservesExistingDownloadChecksum(t *testing.T) {
 	restoreRegistrySyncTestHooks(t)
+	registrySyncFetchPluginJSON = func(string, string) (map[string]any, error) {
+		return nil, nil
+	}
 
 	url := "https://github.com/owner/repo/releases/download/v1.2.3/workflow-plugin-foo-linux-amd64.tar.gz"
 	registrySyncReleaseDownloads = func(string, string) ([]releaseAsset, error) {
