@@ -1777,3 +1777,121 @@ run_candidate_fetch "$1/work" example/repo 0123456789012345678901234567890123456
 		})
 	}
 }
+
+// Synthetic action SHA is never executed or claimed as an upstream release pin.
+func TestReviewedCanarySecretScope(t *testing.T) {
+	const rel = ".github/workflows/release-tag-canary.yml"
+	const fixture = `on:
+  workflow_dispatch:
+jobs:
+  canary:
+    environment: workflow-release-tags
+    steps:
+      - id: mint_token
+        uses: actions/create-github-app-token@0123456789012345678901234567890123456789
+        with:
+          app-id: ${{ vars.WORKFLOW_RELEASE_APP_ID }}
+          owner: GoCodeAlone
+          repositories: workflow
+          permission-contents: write
+          private-key: ${{ secrets.WORKFLOW_RELEASE_APP_PRIVATE_KEY }}
+`
+	for _, mode := range []string{"exact", "untrusted", "context-drift", "path", "job", "environment", "secret", "extra-use", "other-job", "trigger", "owner", "repository", "permission", "app", "step", "mutable-action", "other-action", "duplicate-step"} {
+		t.Run(mode, func(t *testing.T) {
+			source := fixture
+			switch mode {
+			case "environment":
+				source = strings.ReplaceAll(source, "workflow-release-tags", "production")
+			case "secret":
+				source = strings.ReplaceAll(source, "WORKFLOW_RELEASE_APP_PRIVATE_KEY", "OTHER_KEY")
+			case "extra-use":
+				source += "      - run: echo '${{ secrets.WORKFLOW_RELEASE_APP_PRIVATE_KEY }}'\n"
+			case "other-job":
+				source += "  other:\n    env:\n      KEY: ${{ secrets.WORKFLOW_RELEASE_APP_PRIVATE_KEY }}\n"
+			case "trigger":
+				source = strings.ReplaceAll(source, "workflow_dispatch:", "push:")
+			case "owner":
+				source = strings.ReplaceAll(source, "GoCodeAlone", "another-owner")
+			case "repository":
+				source = strings.ReplaceAll(source, "repositories: workflow", "repositories: another")
+			case "permission":
+				source = strings.ReplaceAll(source, "permission-contents: write", "permission-contents: read")
+			case "app":
+				source = strings.ReplaceAll(source, "vars.WORKFLOW_RELEASE_APP_ID", "inputs.app")
+			case "step":
+				source = strings.ReplaceAll(source, "mint_token", "another-step")
+			case "mutable-action":
+				source = strings.ReplaceAll(source, "0123456789012345678901234567890123456789", "main")
+			case "other-action":
+				source = strings.ReplaceAll(source, "actions/create-github-app-token", "another/action")
+			case "duplicate-step":
+				source += "      - id: mint_token\n        run: true\n"
+			}
+			var doc yaml.Node
+			if err := yaml.Unmarshal([]byte(source), &doc); err != nil {
+				t.Fatal(err)
+			}
+			root := doc.Content[0]
+			job := mappingValue(mappingValue(root, "jobs"), "canary")
+			step := mappingValue(job, "steps").Content[0]
+			uses := mappingValue(step, "uses").Value
+			context := authorizationContextDigest(root, job, step)
+			if mode == "context-drift" {
+				context = strings.Repeat("0", 64)
+			}
+			entry := actionEntry{Path: rel, Uses: uses, NodeSHA256: actionNodeDigest(step), ContextSHA256: context}
+			actions := map[string]actionEntry{actionKey(rel, uses, entry.NodeSHA256, context): entry}
+			if mode == "untrusted" {
+				actions = nil
+			}
+			p, j := rel, "canary"
+			if mode == "path" {
+				p = ".github/workflows/release.yml"
+			}
+			if mode == "job" {
+				j = "release"
+			}
+			if got := reviewedCanarySecret(p, j, root, job, actions); got != (mode == "exact") {
+				t.Fatalf("allow=%v", got)
+			}
+			// Ordinary categorical scanner remains denying: only the integrated scoped
+			// exception can remove this one reference before that scanner is invoked.
+			findings := &findingSet{}
+			validateSecretReferences(rel, "fixture", secretReferences(job), map[string]bool{}, findings)
+			if len(findings.items) == 0 {
+				t.Fatal("ordinary secret scanner weakened")
+			}
+		})
+	}
+}
+
+func TestCanaryAbsenceRegistration(t *testing.T) {
+	const path = ".github/workflows/release-tag-canary.yml"
+	for _, mode := range []string{"exact", "other-path", "present", "context", "prior", "extra-command", "staged", "duplicate"} {
+		t.Run(mode, func(t *testing.T) {
+			base := trustPolicy{}
+			candidate := trustPolicy{Presence: []trustGroup{{Path: path, State: "active", Presence: "absent"}}}
+			contexts := map[string]string{}
+			present := map[string]bool{}
+			switch mode {
+			case "other-path":
+				candidate.Presence[0].Path = ".github/workflows/another.yml"
+			case "present":
+				present[path] = true
+			case "context":
+				contexts[path] = strings.Repeat("a", 64)
+			case "prior":
+				base.Presence = append(base.Presence, candidate.Presence[0])
+			case "extra-command":
+				candidate.Commands = []commandEntry{{Path: path, Command: "echo"}}
+			case "staged":
+				candidate.Presence[0].State = "staged"
+			case "duplicate":
+				candidate.Presence = append(candidate.Presence, candidate.Presence[0])
+			}
+			if got := canaryAbsenceRegistration(base, candidate, contexts, contexts, present, present); got != (mode == "exact") {
+				t.Fatalf("allowed=%v", got)
+			}
+		})
+	}
+}

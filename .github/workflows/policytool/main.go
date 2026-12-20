@@ -493,6 +493,23 @@ func promotedTrustPolicy(base trustPolicy, staged trustGroup) trustPolicy {
 	return result
 }
 
+// Register only the reviewed canary path as absent. This grants no execution
+// authority; its later complete context still requires stage/adopt/promote.
+func canaryAbsenceRegistration(base, candidate trustPolicy, baseContexts, candidateContexts map[string]string, basePresent, candidatePresent map[string]bool) bool {
+	const path = ".github/workflows/release-tag-canary.yml"
+	if basePresent[path] || candidatePresent[path] || baseContexts[path] != "" || candidateContexts[path] != "" {
+		return false
+	}
+	for _, group := range base.Presence {
+		if group.Path == path {
+			return false
+		}
+	}
+	expected := base
+	expected.Presence = append(append([]trustGroup(nil), base.Presence...), trustGroup{Path: path, State: "active", Presence: "absent"})
+	return trustPoliciesEqual(expected, candidate)
+}
+
 func validateTrustTransition(base, candidate trustPolicy, baseContexts, candidateContexts map[string]string, basePresent, candidatePresent map[string]bool) []string {
 	findings := []string{}
 	if len(base.Secrets) != 0 || len(candidate.Secrets) != 0 {
@@ -505,6 +522,9 @@ func validateTrustTransition(base, candidate trustPolicy, baseContexts, candidat
 			}
 		}
 		sort.Strings(findings)
+		return findings
+	}
+	if canaryAbsenceRegistration(base, candidate, baseContexts, candidateContexts, basePresent, candidatePresent) {
 		return findings
 	}
 	if unusedStagedExecutableCorrection(base, candidate, baseContexts, candidateContexts, basePresent, candidatePresent) {
@@ -1345,6 +1365,79 @@ func validateSecretReferences(rel, prefix string, secrets map[string]bool, refer
 			findings.add("%s public workflow references forbidden repository secret %s", prefix, secret)
 		}
 	}
+}
+
+// This exception becomes usable only after authority stage/adopt/promote AND
+// separate exact workflow/action trust staging. It does not authorize commands,
+// tags, unreviewed actions, inherited secrets, or any cloud credential.
+func reviewedCanarySecret(rel, jobName string, root, job *yaml.Node, actions map[string]actionEntry) bool {
+	const secret = "WORKFLOW_RELEASE_APP_PRIVATE_KEY"
+	if rel != ".github/workflows/release-tag-canary.yml" || jobName != "canary" {
+		return false
+	}
+	equal := func(n *yaml.Node, value string) bool {
+		return n != nil && n.Kind == yaml.ScalarNode && n.Value == value
+	}
+	if !equal(mappingValue(job, "environment"), "workflow-release-tags") {
+		return false
+	}
+	on := mappingValue(root, "on")
+	if on == nil || on.Kind != yaml.MappingNode || len(on.Content) != 2 || on.Content[0].Value != "workflow_dispatch" {
+		return false
+	}
+	steps := mappingValue(job, "steps")
+	if steps == nil || steps.Kind != yaml.SequenceNode {
+		return false
+	}
+	var permitted *yaml.Node
+	for _, step := range steps.Content {
+		if !equal(mappingValue(step, "id"), "mint_token") {
+			continue
+		}
+		if permitted != nil {
+			return false
+		}
+		uses := mappingValue(step, "uses")
+		if uses == nil || !strings.HasPrefix(uses.Value, "actions/create-github-app-token@") || !immutableActionReference(uses.Value) {
+			return false
+		}
+		if _, ok := matchAction(rel, uses.Value, actionNodeDigest(step), authorizationContextDigest(root, job, step), actions); !ok {
+			return false
+		}
+		with := mappingValue(step, "with")
+		if !equal(mappingValue(with, "app-id"), "${{ vars.WORKFLOW_RELEASE_APP_ID }}") ||
+			!equal(mappingValue(with, "owner"), "GoCodeAlone") ||
+			!equal(mappingValue(with, "repositories"), "workflow") ||
+			!equal(mappingValue(with, "permission-contents"), "write") {
+			return false
+		}
+		permitted = mappingValue(with, "private-key")
+		if !equal(permitted, "${{ secrets.WORKFLOW_RELEASE_APP_PRIVATE_KEY }}") {
+			return false
+		}
+	}
+	if permitted == nil {
+		return false
+	}
+	// Examine the entire workflow, including mapping keys and other jobs. Only
+	// the exact input leaf may mention this secret; duplicate/exfiltration uses
+	// must not be hidden by map-based reference deduplication.
+	var elsewhere func(*yaml.Node) bool
+	elsewhere = func(n *yaml.Node) bool {
+		if n == nil || n == permitted {
+			return false
+		}
+		if n.Kind == yaml.ScalarNode && secretReferences(n)[secret] {
+			return true
+		}
+		for _, child := range n.Content {
+			if elsewhere(child) {
+				return true
+			}
+		}
+		return false
+	}
+	return !elsewhere(root)
 }
 
 func validateInheritedSecrets(prefix string, secrets *yaml.Node, findings *findingSet) {
@@ -2698,7 +2791,11 @@ func main() {
 			localSecrets := secretReferences(job)
 			validateInheritedSecrets(prefix, mappingValue(job, "secrets"), findings)
 			validateCredentialSelectors(prefix, job, findings)
-			validateSecretReferences(rel, prefix, localSecrets, referenced, findings)
+			checkedSecrets := secretReferences(job)
+			if reviewedCanarySecret(rel, jobName, root, job, actions) {
+				delete(checkedSecrets, "WORKFLOW_RELEASE_APP_PRIVATE_KEY")
+			}
+			validateSecretReferences(rel, prefix, checkedSecrets, referenced, findings)
 			for secret := range localSecrets {
 				jobSecrets[secret] = true
 			}
