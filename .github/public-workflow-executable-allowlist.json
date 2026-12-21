@@ -110,5 +110,13 @@
     "sha256": "26a8e715c4a0d1d6e36d2e95414653e71387d4238cc72dff05228987dfc5c896",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/release-tag-canary.sh",
+    "workflowPath": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
+    "sha256": "ec2cf0cd21cdd3624334ff90fd0c92d2166ea18075ff2e39d4a147a9042c8387",
+    "state": "staged",
+    "rationale": "Exact wrapper transitively pins standalone Go canary source."
   }
 ]
