@@ -75,7 +75,7 @@
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "9667d3c1adff2f284e5223128621a67cc785754ce822040128a594bfac690cdf",
-    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
+    "sha256": "26a8e715c4a0d1d6e36d2e95414653e71387d4238cc72dff05228987dfc5c896",
     "state": "active",
     "rationale": "Stage the exact CI context adding Go 1.27.4 alongside Go 1.27.2 in the test matrix. The build job remains at Go 1.27.4; other jobs are unchanged. Workflow adoption is separate. Exercises fail-closed public workflow policy mutations in CI."
   },
@@ -107,7 +107,7 @@
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
-    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
+    "sha256": "26a8e715c4a0d1d6e36d2e95414653e71387d4238cc72dff05228987dfc5c896",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   }
