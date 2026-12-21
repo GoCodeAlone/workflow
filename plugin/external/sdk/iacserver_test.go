@@ -389,6 +389,7 @@ func TestRegisterAllIaCProviderServices_AllOptionals_AllRegistered(t *testing.T)
 		"workflow.plugin.external.iac.IaCProviderCredentialRevoker",
 		"workflow.plugin.external.iac.IaCProviderOwnership",
 		"workflow.plugin.external.iac.IaCProviderMigrationRepairer",
+		"workflow.plugin.external.iac.IaCProviderImageRollouter",
 		"workflow.plugin.external.iac.IaCProviderValidator",
 		"workflow.plugin.external.iac.IaCProviderDriftConfigDetector",
 		"workflow.plugin.external.iac.IaCProviderFinalizer",
@@ -548,6 +549,7 @@ type allCapabilitiesStub struct {
 	pb.UnimplementedIaCProviderCredentialRevokerServer
 	pb.UnimplementedIaCProviderOwnershipServer
 	pb.UnimplementedIaCProviderMigrationRepairerServer
+	pb.UnimplementedIaCProviderImageRollouterServer
 	pb.UnimplementedIaCProviderValidatorServer
 	pb.UnimplementedIaCProviderDriftConfigDetectorServer
 	pb.UnimplementedIaCProviderFinalizerServer

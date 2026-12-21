@@ -182,6 +182,9 @@ func registerIaCServicesOnly(s *grpc.Server, provider any) error {
 	if v, ok := provider.(pb.IaCProviderMigrationRepairerServer); ok {
 		pb.RegisterIaCProviderMigrationRepairerServer(s, v)
 	}
+	if v, ok := provider.(pb.IaCProviderImageRollouterServer); ok {
+		pb.RegisterIaCProviderImageRollouterServer(s, v)
+	}
 	if v, ok := provider.(pb.IaCProviderValidatorServer); ok {
 		pb.RegisterIaCProviderValidatorServer(s, v)
 	}

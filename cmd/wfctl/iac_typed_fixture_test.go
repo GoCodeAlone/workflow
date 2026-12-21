@@ -96,6 +96,7 @@ type fixtureTypedAdapter struct {
 	RegionLister      pb.IaCProviderRegionListerServer
 	Ownership         pb.IaCProviderOwnershipServer
 	MigrationRepairer pb.IaCProviderMigrationRepairerServer
+	ImageRollouter    pb.IaCProviderImageRollouterServer
 	Validator         pb.IaCProviderValidatorServer
 	DriftConfigDetect pb.IaCProviderDriftConfigDetectorServer
 	ResourceDriver    pb.ResourceDriverServer
@@ -144,6 +145,10 @@ func (f fixtureTypedAdapter) build(t *testing.T) *typedIaCAdapter {
 	if f.MigrationRepairer != nil {
 		pb.RegisterIaCProviderMigrationRepairerServer(server, f.MigrationRepairer)
 		registered[iacServiceMigrationRepairer] = true
+	}
+	if f.ImageRollouter != nil {
+		pb.RegisterIaCProviderImageRollouterServer(server, f.ImageRollouter)
+		registered[iacServiceImageRollouter] = true
 	}
 	if f.Validator != nil {
 		pb.RegisterIaCProviderValidatorServer(server, f.Validator)

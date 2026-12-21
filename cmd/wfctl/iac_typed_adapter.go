@@ -57,6 +57,7 @@ const (
 	iacServiceCredentialRevoker      = "workflow.plugin.external.iac.IaCProviderCredentialRevoker"
 	iacServiceRegionLister           = "workflow.plugin.external.iac.IaCProviderRegionLister"
 	iacServiceOwnership              = "workflow.plugin.external.iac.IaCProviderOwnership"
+	iacServiceImageRollouter         = "workflow.plugin.external.iac.IaCProviderImageRollouter"
 	iacServiceMigrationRepairer      = "workflow.plugin.external.iac.IaCProviderMigrationRepairer"
 	iacServiceValidator              = "workflow.plugin.external.iac.IaCProviderValidator"
 	iacServiceDriftConfigDetect      = "workflow.plugin.external.iac.IaCProviderDriftConfigDetector"
@@ -88,6 +89,7 @@ type typedIaCAdapter struct {
 	regionLister    pb.IaCProviderRegionListerClient
 	ownership       pb.IaCProviderOwnershipClient
 	repairer        pb.IaCProviderMigrationRepairerClient
+	imageRollouter  pb.IaCProviderImageRollouterClient
 	validator       pb.IaCProviderValidatorClient
 	driftCfg        pb.IaCProviderDriftConfigDetectorClient
 	logCapture      pb.IaCProviderLogCaptureClient
@@ -131,6 +133,9 @@ func newTypedIaCAdapter(conn *grpc.ClientConn, registered map[string]bool) *type
 	}
 	if registered[iacServiceMigrationRepairer] {
 		a.repairer = pb.NewIaCProviderMigrationRepairerClient(conn)
+	}
+	if registered[iacServiceImageRollouter] {
+		a.imageRollouter = pb.NewIaCProviderImageRollouterClient(conn)
 	}
 	if registered[iacServiceValidator] {
 		a.validator = pb.NewIaCProviderValidatorClient(conn)

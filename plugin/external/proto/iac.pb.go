@@ -627,6 +627,64 @@ func (JobState) EnumDescriptor() ([]byte, []int) {
 	return file_iac_proto_rawDescGZIP(), []int{9}
 }
 
+type ExistingImageRolloutStatus int32
+
+const (
+	ExistingImageRolloutStatus_EXISTING_IMAGE_ROLLOUT_STATUS_UNSPECIFIED ExistingImageRolloutStatus = 0
+	ExistingImageRolloutStatus_EXISTING_IMAGE_ROLLOUT_STATUS_HELD        ExistingImageRolloutStatus = 1
+	ExistingImageRolloutStatus_EXISTING_IMAGE_ROLLOUT_STATUS_UNCHANGED   ExistingImageRolloutStatus = 2
+	ExistingImageRolloutStatus_EXISTING_IMAGE_ROLLOUT_STATUS_SUBMITTED   ExistingImageRolloutStatus = 3
+	ExistingImageRolloutStatus_EXISTING_IMAGE_ROLLOUT_STATUS_CONFIRMED   ExistingImageRolloutStatus = 4
+	ExistingImageRolloutStatus_EXISTING_IMAGE_ROLLOUT_STATUS_UNCERTAIN   ExistingImageRolloutStatus = 5
+)
+
+// Enum value maps for ExistingImageRolloutStatus.
+var (
+	ExistingImageRolloutStatus_name = map[int32]string{
+		0: "EXISTING_IMAGE_ROLLOUT_STATUS_UNSPECIFIED",
+		1: "EXISTING_IMAGE_ROLLOUT_STATUS_HELD",
+		2: "EXISTING_IMAGE_ROLLOUT_STATUS_UNCHANGED",
+		3: "EXISTING_IMAGE_ROLLOUT_STATUS_SUBMITTED",
+		4: "EXISTING_IMAGE_ROLLOUT_STATUS_CONFIRMED",
+		5: "EXISTING_IMAGE_ROLLOUT_STATUS_UNCERTAIN",
+	}
+	ExistingImageRolloutStatus_value = map[string]int32{
+		"EXISTING_IMAGE_ROLLOUT_STATUS_UNSPECIFIED": 0,
+		"EXISTING_IMAGE_ROLLOUT_STATUS_HELD":        1,
+		"EXISTING_IMAGE_ROLLOUT_STATUS_UNCHANGED":   2,
+		"EXISTING_IMAGE_ROLLOUT_STATUS_SUBMITTED":   3,
+		"EXISTING_IMAGE_ROLLOUT_STATUS_CONFIRMED":   4,
+		"EXISTING_IMAGE_ROLLOUT_STATUS_UNCERTAIN":   5,
+	}
+)
+
+func (x ExistingImageRolloutStatus) Enum() *ExistingImageRolloutStatus {
+	p := new(ExistingImageRolloutStatus)
+	*p = x
+	return p
+}
+
+func (x ExistingImageRolloutStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ExistingImageRolloutStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_iac_proto_enumTypes[10].Descriptor()
+}
+
+func (ExistingImageRolloutStatus) Type() protoreflect.EnumType {
+	return &file_iac_proto_enumTypes[10]
+}
+
+func (x ExistingImageRolloutStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ExistingImageRolloutStatus.Descriptor instead.
+func (ExistingImageRolloutStatus) EnumDescriptor() ([]byte, []int) {
+	return file_iac_proto_rawDescGZIP(), []int{10}
+}
+
 // ResourceSpec mirrors interfaces.ResourceSpec.
 type ResourceSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -7705,6 +7763,234 @@ func (x *ResourceSensitiveInputPathsResponse) GetPaths() []string {
 	return nil
 }
 
+type ExistingImageRolloutRequest struct {
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	Target                     *ResourceRef           `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	ExpectedActiveDeploymentId string                 `protobuf:"bytes,2,opt,name=expected_active_deployment_id,json=expectedActiveDeploymentId,proto3" json:"expected_active_deployment_id,omitempty"`
+	ComponentKind              string                 `protobuf:"bytes,3,opt,name=component_kind,json=componentKind,proto3" json:"component_kind,omitempty"`
+	ComponentName              string                 `protobuf:"bytes,4,opt,name=component_name,json=componentName,proto3" json:"component_name,omitempty"`
+	Repository                 string                 `protobuf:"bytes,5,opt,name=repository,proto3" json:"repository,omitempty"`
+	ExpectedTag                string                 `protobuf:"bytes,6,opt,name=expected_tag,json=expectedTag,proto3" json:"expected_tag,omitempty"`
+	ExpectedDigest             string                 `protobuf:"bytes,7,opt,name=expected_digest,json=expectedDigest,proto3" json:"expected_digest,omitempty"`
+	ExpectedActiveDigest       string                 `protobuf:"bytes,8,opt,name=expected_active_digest,json=expectedActiveDigest,proto3" json:"expected_active_digest,omitempty"`
+	NewDigest                  string                 `protobuf:"bytes,9,opt,name=new_digest,json=newDigest,proto3" json:"new_digest,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
+}
+
+func (x *ExistingImageRolloutRequest) Reset() {
+	*x = ExistingImageRolloutRequest{}
+	mi := &file_iac_proto_msgTypes[125]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExistingImageRolloutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExistingImageRolloutRequest) ProtoMessage() {}
+
+func (x *ExistingImageRolloutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_iac_proto_msgTypes[125]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExistingImageRolloutRequest.ProtoReflect.Descriptor instead.
+func (*ExistingImageRolloutRequest) Descriptor() ([]byte, []int) {
+	return file_iac_proto_rawDescGZIP(), []int{125}
+}
+
+func (x *ExistingImageRolloutRequest) GetTarget() *ResourceRef {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *ExistingImageRolloutRequest) GetExpectedActiveDeploymentId() string {
+	if x != nil {
+		return x.ExpectedActiveDeploymentId
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutRequest) GetComponentKind() string {
+	if x != nil {
+		return x.ComponentKind
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutRequest) GetComponentName() string {
+	if x != nil {
+		return x.ComponentName
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutRequest) GetExpectedTag() string {
+	if x != nil {
+		return x.ExpectedTag
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutRequest) GetExpectedDigest() string {
+	if x != nil {
+		return x.ExpectedDigest
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutRequest) GetExpectedActiveDigest() string {
+	if x != nil {
+		return x.ExpectedActiveDigest
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutRequest) GetNewDigest() string {
+	if x != nil {
+		return x.NewDigest
+	}
+	return ""
+}
+
+type ExistingImageObservationRequest struct {
+	state         protoimpl.MessageState       `protogen:"open.v1"`
+	Rollout       *ExistingImageRolloutRequest `protobuf:"bytes,1,opt,name=rollout,proto3" json:"rollout,omitempty"`
+	DeploymentId  string                       `protobuf:"bytes,2,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExistingImageObservationRequest) Reset() {
+	*x = ExistingImageObservationRequest{}
+	mi := &file_iac_proto_msgTypes[126]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExistingImageObservationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExistingImageObservationRequest) ProtoMessage() {}
+
+func (x *ExistingImageObservationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_iac_proto_msgTypes[126]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExistingImageObservationRequest.ProtoReflect.Descriptor instead.
+func (*ExistingImageObservationRequest) Descriptor() ([]byte, []int) {
+	return file_iac_proto_rawDescGZIP(), []int{126}
+}
+
+func (x *ExistingImageObservationRequest) GetRollout() *ExistingImageRolloutRequest {
+	if x != nil {
+		return x.Rollout
+	}
+	return nil
+}
+
+func (x *ExistingImageObservationRequest) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+type ExistingImageRolloutResult struct {
+	state                protoimpl.MessageState     `protogen:"open.v1"`
+	Status               ExistingImageRolloutStatus `protobuf:"varint,1,opt,name=status,proto3,enum=workflow.plugin.external.iac.ExistingImageRolloutStatus" json:"status,omitempty"`
+	PreviousDeploymentId string                     `protobuf:"bytes,2,opt,name=previous_deployment_id,json=previousDeploymentId,proto3" json:"previous_deployment_id,omitempty"`
+	DeploymentId         string                     `protobuf:"bytes,3,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	ImageDigest          string                     `protobuf:"bytes,4,opt,name=image_digest,json=imageDigest,proto3" json:"image_digest,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *ExistingImageRolloutResult) Reset() {
+	*x = ExistingImageRolloutResult{}
+	mi := &file_iac_proto_msgTypes[127]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExistingImageRolloutResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExistingImageRolloutResult) ProtoMessage() {}
+
+func (x *ExistingImageRolloutResult) ProtoReflect() protoreflect.Message {
+	mi := &file_iac_proto_msgTypes[127]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExistingImageRolloutResult.ProtoReflect.Descriptor instead.
+func (*ExistingImageRolloutResult) Descriptor() ([]byte, []int) {
+	return file_iac_proto_rawDescGZIP(), []int{127}
+}
+
+func (x *ExistingImageRolloutResult) GetStatus() ExistingImageRolloutStatus {
+	if x != nil {
+		return x.Status
+	}
+	return ExistingImageRolloutStatus_EXISTING_IMAGE_ROLLOUT_STATUS_UNSPECIFIED
+}
+
+func (x *ExistingImageRolloutResult) GetPreviousDeploymentId() string {
+	if x != nil {
+		return x.PreviousDeploymentId
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutResult) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *ExistingImageRolloutResult) GetImageDigest() string {
+	if x != nil {
+		return x.ImageDigest
+	}
+	return ""
+}
+
 var File_iac_proto protoreflect.FileDescriptor
 
 const file_iac_proto_rawDesc = "" +
@@ -8219,7 +8505,28 @@ const file_iac_proto_rawDesc = "" +
 	"\"ResourceSensitiveInputPathsRequest\x12#\n" +
 	"\rresource_type\x18\x01 \x01(\tR\fresourceType\";\n" +
 	"#ResourceSensitiveInputPathsResponse\x12\x14\n" +
-	"\x05paths\x18\x01 \x03(\tR\x05paths*m\n" +
+	"\x05paths\x18\x01 \x03(\tR\x05paths\"\xb2\x03\n" +
+	"\x1bExistingImageRolloutRequest\x12A\n" +
+	"\x06target\x18\x01 \x01(\v2).workflow.plugin.external.iac.ResourceRefR\x06target\x12A\n" +
+	"\x1dexpected_active_deployment_id\x18\x02 \x01(\tR\x1aexpectedActiveDeploymentId\x12%\n" +
+	"\x0ecomponent_kind\x18\x03 \x01(\tR\rcomponentKind\x12%\n" +
+	"\x0ecomponent_name\x18\x04 \x01(\tR\rcomponentName\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x05 \x01(\tR\n" +
+	"repository\x12!\n" +
+	"\fexpected_tag\x18\x06 \x01(\tR\vexpectedTag\x12'\n" +
+	"\x0fexpected_digest\x18\a \x01(\tR\x0eexpectedDigest\x124\n" +
+	"\x16expected_active_digest\x18\b \x01(\tR\x14expectedActiveDigest\x12\x1d\n" +
+	"\n" +
+	"new_digest\x18\t \x01(\tR\tnewDigest\"\x9b\x01\n" +
+	"\x1fExistingImageObservationRequest\x12S\n" +
+	"\arollout\x18\x01 \x01(\v29.workflow.plugin.external.iac.ExistingImageRolloutRequestR\arollout\x12#\n" +
+	"\rdeployment_id\x18\x02 \x01(\tR\fdeploymentId\"\xec\x01\n" +
+	"\x1aExistingImageRolloutResult\x12P\n" +
+	"\x06status\x18\x01 \x01(\x0e28.workflow.plugin.external.iac.ExistingImageRolloutStatusR\x06status\x124\n" +
+	"\x16previous_deployment_id\x18\x02 \x01(\tR\x14previousDeploymentId\x12#\n" +
+	"\rdeployment_id\x18\x03 \x01(\tR\fdeploymentId\x12!\n" +
+	"\fimage_digest\x18\x04 \x01(\tR\vimageDigest*m\n" +
 	"\n" +
 	"DriftClass\x12\x17\n" +
 	"\x13DRIFT_CLASS_UNKNOWN\x10\x00\x12\x17\n" +
@@ -8283,7 +8590,14 @@ const file_iac_proto_rawDesc = "" +
 	"\x11JOB_STATE_RUNNING\x10\x02\x12\x17\n" +
 	"\x13JOB_STATE_SUCCEEDED\x10\x03\x12\x14\n" +
 	"\x10JOB_STATE_FAILED\x10\x04\x12\x17\n" +
-	"\x13JOB_STATE_CANCELLED\x10\x052\xe2\b\n" +
+	"\x13JOB_STATE_CANCELLED\x10\x05*\xa7\x02\n" +
+	"\x1aExistingImageRolloutStatus\x12-\n" +
+	")EXISTING_IMAGE_ROLLOUT_STATUS_UNSPECIFIED\x10\x00\x12&\n" +
+	"\"EXISTING_IMAGE_ROLLOUT_STATUS_HELD\x10\x01\x12+\n" +
+	"'EXISTING_IMAGE_ROLLOUT_STATUS_UNCHANGED\x10\x02\x12+\n" +
+	"'EXISTING_IMAGE_ROLLOUT_STATUS_SUBMITTED\x10\x03\x12+\n" +
+	"'EXISTING_IMAGE_ROLLOUT_STATUS_CONFIRMED\x10\x04\x12+\n" +
+	"'EXISTING_IMAGE_ROLLOUT_STATUS_UNCERTAIN\x10\x052\xe2\b\n" +
 	"\x13IaCProviderRequired\x12o\n" +
 	"\n" +
 	"Initialize\x12/.workflow.plugin.external.iac.InitializeRequest\x1a0.workflow.plugin.external.iac.InitializeResponse\x12]\n" +
@@ -8352,7 +8666,10 @@ const file_iac_proto_rawDesc = "" +
 	"\x06Unlock\x12+.workflow.plugin.external.iac.UnlockRequest\x1a,.workflow.plugin.external.iac.UnlockResponse\x12\x81\x01\n" +
 	"\x10ListBackendNames\x125.workflow.plugin.external.iac.ListBackendNamesRequest\x1a6.workflow.plugin.external.iac.ListBackendNamesResponse2\xbd\x01\n" +
 	"\x1eResourceSensitiveInputDeclarer\x12\x9a\x01\n" +
-	"\x13SensitiveInputPaths\x12@.workflow.plugin.external.iac.ResourceSensitiveInputPathsRequest\x1aA.workflow.plugin.external.iac.ResourceSensitiveInputPathsResponseB=Z;github.com/GoCodeAlone/workflow/plugin/external/proto;protob\x06proto3"
+	"\x13SensitiveInputPaths\x12@.workflow.plugin.external.iac.ResourceSensitiveInputPathsRequest\x1aA.workflow.plugin.external.iac.ResourceSensitiveInputPathsResponse2\xba\x02\n" +
+	"\x19IaCProviderImageRollouter\x12\x8a\x01\n" +
+	"\x13UpdateExistingImage\x129.workflow.plugin.external.iac.ExistingImageRolloutRequest\x1a8.workflow.plugin.external.iac.ExistingImageRolloutResult\x12\x8f\x01\n" +
+	"\x14ObserveExistingImage\x12=.workflow.plugin.external.iac.ExistingImageObservationRequest\x1a8.workflow.plugin.external.iac.ExistingImageRolloutResultB=Z;github.com/GoCodeAlone/workflow/plugin/external/proto;protob\x06proto3"
 
 var (
 	file_iac_proto_rawDescOnce sync.Once
@@ -8366,8 +8683,8 @@ func file_iac_proto_rawDescGZIP() []byte {
 	return file_iac_proto_rawDescData
 }
 
-var file_iac_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_iac_proto_msgTypes = make([]protoimpl.MessageInfo, 136)
+var file_iac_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
+var file_iac_proto_msgTypes = make([]protoimpl.MessageInfo, 139)
 var file_iac_proto_goTypes = []any{
 	(DriftClass)(0),                             // 0: workflow.plugin.external.iac.DriftClass
 	(RequirementKind)(0),                        // 1: workflow.plugin.external.iac.RequirementKind
@@ -8379,346 +8696,357 @@ var file_iac_proto_goTypes = []any{
 	(ActionStatus)(0),                           // 7: workflow.plugin.external.iac.ActionStatus
 	(LogCaptureType)(0),                         // 8: workflow.plugin.external.iac.LogCaptureType
 	(JobState)(0),                               // 9: workflow.plugin.external.iac.JobState
-	(*ResourceSpec)(nil),                        // 10: workflow.plugin.external.iac.ResourceSpec
-	(*ResourceRef)(nil),                         // 11: workflow.plugin.external.iac.ResourceRef
-	(*ResourceHints)(nil),                       // 12: workflow.plugin.external.iac.ResourceHints
-	(*ProviderSizing)(nil),                      // 13: workflow.plugin.external.iac.ProviderSizing
-	(*IaCCapabilityDeclaration)(nil),            // 14: workflow.plugin.external.iac.IaCCapabilityDeclaration
-	(*ResourceState)(nil),                       // 15: workflow.plugin.external.iac.ResourceState
-	(*ResourceOutput)(nil),                      // 16: workflow.plugin.external.iac.ResourceOutput
-	(*ResourceStatus)(nil),                      // 17: workflow.plugin.external.iac.ResourceStatus
-	(*FieldChange)(nil),                         // 18: workflow.plugin.external.iac.FieldChange
-	(*DiffResult)(nil),                          // 19: workflow.plugin.external.iac.DiffResult
-	(*IaCRequirement)(nil),                      // 20: workflow.plugin.external.iac.IaCRequirement
-	(*DiscoverRequirementsRequest)(nil),         // 21: workflow.plugin.external.iac.DiscoverRequirementsRequest
-	(*RequirementContext)(nil),                  // 22: workflow.plugin.external.iac.RequirementContext
-	(*ModuleRef)(nil),                           // 23: workflow.plugin.external.iac.ModuleRef
-	(*DiscoverRequirementsResponse)(nil),        // 24: workflow.plugin.external.iac.DiscoverRequirementsResponse
-	(*MapRequirementsRequest)(nil),              // 25: workflow.plugin.external.iac.MapRequirementsRequest
-	(*DerivedModuleSpec)(nil),                   // 26: workflow.plugin.external.iac.DerivedModuleSpec
-	(*RequirementDiagnostic)(nil),               // 27: workflow.plugin.external.iac.RequirementDiagnostic
-	(*RequirementNote)(nil),                     // 28: workflow.plugin.external.iac.RequirementNote
-	(*MapRequirementsResponse)(nil),             // 29: workflow.plugin.external.iac.MapRequirementsResponse
-	(*DriftResult)(nil),                         // 30: workflow.plugin.external.iac.DriftResult
-	(*DriftEntry)(nil),                          // 31: workflow.plugin.external.iac.DriftEntry
-	(*HealthResult)(nil),                        // 32: workflow.plugin.external.iac.HealthResult
-	(*Diagnostic)(nil),                          // 33: workflow.plugin.external.iac.Diagnostic
-	(*PlanDiagnostic)(nil),                      // 34: workflow.plugin.external.iac.PlanDiagnostic
-	(*PlanAction)(nil),                          // 35: workflow.plugin.external.iac.PlanAction
-	(*IaCPlan)(nil),                             // 36: workflow.plugin.external.iac.IaCPlan
-	(*ActionError)(nil),                         // 37: workflow.plugin.external.iac.ActionError
-	(*DestroyResult)(nil),                       // 38: workflow.plugin.external.iac.DestroyResult
-	(*BootstrapResult)(nil),                     // 39: workflow.plugin.external.iac.BootstrapResult
-	(*MigrationRepairRequest)(nil),              // 40: workflow.plugin.external.iac.MigrationRepairRequest
-	(*MigrationRepairResult)(nil),               // 41: workflow.plugin.external.iac.MigrationRepairResult
-	(*InitializeRequest)(nil),                   // 42: workflow.plugin.external.iac.InitializeRequest
-	(*InitializeResponse)(nil),                  // 43: workflow.plugin.external.iac.InitializeResponse
-	(*NameRequest)(nil),                         // 44: workflow.plugin.external.iac.NameRequest
-	(*NameResponse)(nil),                        // 45: workflow.plugin.external.iac.NameResponse
-	(*VersionRequest)(nil),                      // 46: workflow.plugin.external.iac.VersionRequest
-	(*VersionResponse)(nil),                     // 47: workflow.plugin.external.iac.VersionResponse
-	(*CapabilitiesRequest)(nil),                 // 48: workflow.plugin.external.iac.CapabilitiesRequest
-	(*CapabilitiesResponse)(nil),                // 49: workflow.plugin.external.iac.CapabilitiesResponse
-	(*PlanRequest)(nil),                         // 50: workflow.plugin.external.iac.PlanRequest
-	(*PlanResponse)(nil),                        // 51: workflow.plugin.external.iac.PlanResponse
-	(*DestroyRequest)(nil),                      // 52: workflow.plugin.external.iac.DestroyRequest
-	(*DestroyResponse)(nil),                     // 53: workflow.plugin.external.iac.DestroyResponse
-	(*StatusRequest)(nil),                       // 54: workflow.plugin.external.iac.StatusRequest
-	(*StatusResponse)(nil),                      // 55: workflow.plugin.external.iac.StatusResponse
-	(*ImportRequest)(nil),                       // 56: workflow.plugin.external.iac.ImportRequest
-	(*ImportResponse)(nil),                      // 57: workflow.plugin.external.iac.ImportResponse
-	(*ResolveSizingRequest)(nil),                // 58: workflow.plugin.external.iac.ResolveSizingRequest
-	(*ResolveSizingResponse)(nil),               // 59: workflow.plugin.external.iac.ResolveSizingResponse
-	(*BootstrapStateBackendRequest)(nil),        // 60: workflow.plugin.external.iac.BootstrapStateBackendRequest
-	(*BootstrapStateBackendResponse)(nil),       // 61: workflow.plugin.external.iac.BootstrapStateBackendResponse
-	(*EnumerateAllRequest)(nil),                 // 62: workflow.plugin.external.iac.EnumerateAllRequest
-	(*EnumerateAllResponse)(nil),                // 63: workflow.plugin.external.iac.EnumerateAllResponse
-	(*EnumerateByTagRequest)(nil),               // 64: workflow.plugin.external.iac.EnumerateByTagRequest
-	(*EnumerateByTagResponse)(nil),              // 65: workflow.plugin.external.iac.EnumerateByTagResponse
-	(*DetectDriftRequest)(nil),                  // 66: workflow.plugin.external.iac.DetectDriftRequest
-	(*DetectDriftResponse)(nil),                 // 67: workflow.plugin.external.iac.DetectDriftResponse
-	(*DetectDriftWithSpecsRequest)(nil),         // 68: workflow.plugin.external.iac.DetectDriftWithSpecsRequest
-	(*DetectDriftWithSpecsResponse)(nil),        // 69: workflow.plugin.external.iac.DetectDriftWithSpecsResponse
-	(*RevokeProviderCredentialRequest)(nil),     // 70: workflow.plugin.external.iac.RevokeProviderCredentialRequest
-	(*RevokeProviderCredentialResponse)(nil),    // 71: workflow.plugin.external.iac.RevokeProviderCredentialResponse
-	(*ListRegionsRequest)(nil),                  // 72: workflow.plugin.external.iac.ListRegionsRequest
-	(*ProviderRegion)(nil),                      // 73: workflow.plugin.external.iac.ProviderRegion
-	(*ListRegionsResponse)(nil),                 // 74: workflow.plugin.external.iac.ListRegionsResponse
-	(*GetOwnerRequest)(nil),                     // 75: workflow.plugin.external.iac.GetOwnerRequest
-	(*GetOwnerResponse)(nil),                    // 76: workflow.plugin.external.iac.GetOwnerResponse
-	(*SetOwnerRequest)(nil),                     // 77: workflow.plugin.external.iac.SetOwnerRequest
-	(*SetOwnerResponse)(nil),                    // 78: workflow.plugin.external.iac.SetOwnerResponse
-	(*ListOwnersRequest)(nil),                   // 79: workflow.plugin.external.iac.ListOwnersRequest
-	(*OwnedResource)(nil),                       // 80: workflow.plugin.external.iac.OwnedResource
-	(*ListOwnersResponse)(nil),                  // 81: workflow.plugin.external.iac.ListOwnersResponse
-	(*FinalizeApplyRequest)(nil),                // 82: workflow.plugin.external.iac.FinalizeApplyRequest
-	(*FinalizeApplyResponse)(nil),               // 83: workflow.plugin.external.iac.FinalizeApplyResponse
-	(*RepairDirtyMigrationRequest)(nil),         // 84: workflow.plugin.external.iac.RepairDirtyMigrationRequest
-	(*RepairDirtyMigrationResponse)(nil),        // 85: workflow.plugin.external.iac.RepairDirtyMigrationResponse
-	(*ValidatePlanRequest)(nil),                 // 86: workflow.plugin.external.iac.ValidatePlanRequest
-	(*ValidatePlanResponse)(nil),                // 87: workflow.plugin.external.iac.ValidatePlanResponse
-	(*DetectDriftConfigRequest)(nil),            // 88: workflow.plugin.external.iac.DetectDriftConfigRequest
-	(*DetectDriftConfigResponse)(nil),           // 89: workflow.plugin.external.iac.DetectDriftConfigResponse
-	(*CaptureLogsRequest)(nil),                  // 90: workflow.plugin.external.iac.CaptureLogsRequest
-	(*LogChunk)(nil),                            // 91: workflow.plugin.external.iac.LogChunk
-	(*JobSpec)(nil),                             // 92: workflow.plugin.external.iac.JobSpec
-	(*JobTerminationSpec)(nil),                  // 93: workflow.plugin.external.iac.JobTerminationSpec
-	(*JobAlertSpec)(nil),                        // 94: workflow.plugin.external.iac.JobAlertSpec
-	(*JobLogDestinationSpec)(nil),               // 95: workflow.plugin.external.iac.JobLogDestinationSpec
-	(*JobHandle)(nil),                           // 96: workflow.plugin.external.iac.JobHandle
-	(*JobStatusReply)(nil),                      // 97: workflow.plugin.external.iac.JobStatusReply
-	(*ResourceCreateRequest)(nil),               // 98: workflow.plugin.external.iac.ResourceCreateRequest
-	(*ResourceCreateResponse)(nil),              // 99: workflow.plugin.external.iac.ResourceCreateResponse
-	(*ResourceReadRequest)(nil),                 // 100: workflow.plugin.external.iac.ResourceReadRequest
-	(*ResourceReadResponse)(nil),                // 101: workflow.plugin.external.iac.ResourceReadResponse
-	(*ResourceUpdateRequest)(nil),               // 102: workflow.plugin.external.iac.ResourceUpdateRequest
-	(*ResourceUpdateResponse)(nil),              // 103: workflow.plugin.external.iac.ResourceUpdateResponse
-	(*ResourceDeleteRequest)(nil),               // 104: workflow.plugin.external.iac.ResourceDeleteRequest
-	(*ResourceDeleteResponse)(nil),              // 105: workflow.plugin.external.iac.ResourceDeleteResponse
-	(*ResourceDiffRequest)(nil),                 // 106: workflow.plugin.external.iac.ResourceDiffRequest
-	(*ResourceDiffResponse)(nil),                // 107: workflow.plugin.external.iac.ResourceDiffResponse
-	(*ResourceScaleRequest)(nil),                // 108: workflow.plugin.external.iac.ResourceScaleRequest
-	(*ResourceScaleResponse)(nil),               // 109: workflow.plugin.external.iac.ResourceScaleResponse
-	(*ResourceHealthCheckRequest)(nil),          // 110: workflow.plugin.external.iac.ResourceHealthCheckRequest
-	(*ResourceHealthCheckResponse)(nil),         // 111: workflow.plugin.external.iac.ResourceHealthCheckResponse
-	(*SensitiveKeysRequest)(nil),                // 112: workflow.plugin.external.iac.SensitiveKeysRequest
-	(*SensitiveKeysResponse)(nil),               // 113: workflow.plugin.external.iac.SensitiveKeysResponse
-	(*TroubleshootRequest)(nil),                 // 114: workflow.plugin.external.iac.TroubleshootRequest
-	(*TroubleshootResponse)(nil),                // 115: workflow.plugin.external.iac.TroubleshootResponse
-	(*IaCState)(nil),                            // 116: workflow.plugin.external.iac.IaCState
-	(*ConfigureRequest)(nil),                    // 117: workflow.plugin.external.iac.ConfigureRequest
-	(*ConfigureResponse)(nil),                   // 118: workflow.plugin.external.iac.ConfigureResponse
-	(*GetStateRequest)(nil),                     // 119: workflow.plugin.external.iac.GetStateRequest
-	(*GetStateResponse)(nil),                    // 120: workflow.plugin.external.iac.GetStateResponse
-	(*SaveStateRequest)(nil),                    // 121: workflow.plugin.external.iac.SaveStateRequest
-	(*SaveStateResponse)(nil),                   // 122: workflow.plugin.external.iac.SaveStateResponse
-	(*ListStatesRequest)(nil),                   // 123: workflow.plugin.external.iac.ListStatesRequest
-	(*ListStatesResponse)(nil),                  // 124: workflow.plugin.external.iac.ListStatesResponse
-	(*DeleteStateRequest)(nil),                  // 125: workflow.plugin.external.iac.DeleteStateRequest
-	(*DeleteStateResponse)(nil),                 // 126: workflow.plugin.external.iac.DeleteStateResponse
-	(*LockRequest)(nil),                         // 127: workflow.plugin.external.iac.LockRequest
-	(*LockResponse)(nil),                        // 128: workflow.plugin.external.iac.LockResponse
-	(*UnlockRequest)(nil),                       // 129: workflow.plugin.external.iac.UnlockRequest
-	(*UnlockResponse)(nil),                      // 130: workflow.plugin.external.iac.UnlockResponse
-	(*ListBackendNamesRequest)(nil),             // 131: workflow.plugin.external.iac.ListBackendNamesRequest
-	(*ListBackendNamesResponse)(nil),            // 132: workflow.plugin.external.iac.ListBackendNamesResponse
-	(*ResourceSensitiveInputPathsRequest)(nil),  // 133: workflow.plugin.external.iac.ResourceSensitiveInputPathsRequest
-	(*ResourceSensitiveInputPathsResponse)(nil), // 134: workflow.plugin.external.iac.ResourceSensitiveInputPathsResponse
-	nil,                           // 135: workflow.plugin.external.iac.ResourceOutput.SensitiveEntry
-	nil,                           // 136: workflow.plugin.external.iac.IaCPlan.InputSnapshotEntry
-	nil,                           // 137: workflow.plugin.external.iac.BootstrapResult.EnvVarsEntry
-	nil,                           // 138: workflow.plugin.external.iac.MigrationRepairRequest.EnvEntry
-	nil,                           // 139: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.SpecsEntry
-	nil,                           // 140: workflow.plugin.external.iac.DetectDriftConfigRequest.SpecsEntry
-	nil,                           // 141: workflow.plugin.external.iac.JobSpec.EnvVarsEntry
-	nil,                           // 142: workflow.plugin.external.iac.JobSpec.EnvVarsSecretEntry
-	nil,                           // 143: workflow.plugin.external.iac.JobLogDestinationSpec.HeadersEntry
-	nil,                           // 144: workflow.plugin.external.iac.JobHandle.MetadataEntry
-	nil,                           // 145: workflow.plugin.external.iac.ListStatesRequest.FilterEntry
-	(*timestamppb.Timestamp)(nil), // 146: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),         // 147: google.protobuf.Empty
+	(ExistingImageRolloutStatus)(0),             // 10: workflow.plugin.external.iac.ExistingImageRolloutStatus
+	(*ResourceSpec)(nil),                        // 11: workflow.plugin.external.iac.ResourceSpec
+	(*ResourceRef)(nil),                         // 12: workflow.plugin.external.iac.ResourceRef
+	(*ResourceHints)(nil),                       // 13: workflow.plugin.external.iac.ResourceHints
+	(*ProviderSizing)(nil),                      // 14: workflow.plugin.external.iac.ProviderSizing
+	(*IaCCapabilityDeclaration)(nil),            // 15: workflow.plugin.external.iac.IaCCapabilityDeclaration
+	(*ResourceState)(nil),                       // 16: workflow.plugin.external.iac.ResourceState
+	(*ResourceOutput)(nil),                      // 17: workflow.plugin.external.iac.ResourceOutput
+	(*ResourceStatus)(nil),                      // 18: workflow.plugin.external.iac.ResourceStatus
+	(*FieldChange)(nil),                         // 19: workflow.plugin.external.iac.FieldChange
+	(*DiffResult)(nil),                          // 20: workflow.plugin.external.iac.DiffResult
+	(*IaCRequirement)(nil),                      // 21: workflow.plugin.external.iac.IaCRequirement
+	(*DiscoverRequirementsRequest)(nil),         // 22: workflow.plugin.external.iac.DiscoverRequirementsRequest
+	(*RequirementContext)(nil),                  // 23: workflow.plugin.external.iac.RequirementContext
+	(*ModuleRef)(nil),                           // 24: workflow.plugin.external.iac.ModuleRef
+	(*DiscoverRequirementsResponse)(nil),        // 25: workflow.plugin.external.iac.DiscoverRequirementsResponse
+	(*MapRequirementsRequest)(nil),              // 26: workflow.plugin.external.iac.MapRequirementsRequest
+	(*DerivedModuleSpec)(nil),                   // 27: workflow.plugin.external.iac.DerivedModuleSpec
+	(*RequirementDiagnostic)(nil),               // 28: workflow.plugin.external.iac.RequirementDiagnostic
+	(*RequirementNote)(nil),                     // 29: workflow.plugin.external.iac.RequirementNote
+	(*MapRequirementsResponse)(nil),             // 30: workflow.plugin.external.iac.MapRequirementsResponse
+	(*DriftResult)(nil),                         // 31: workflow.plugin.external.iac.DriftResult
+	(*DriftEntry)(nil),                          // 32: workflow.plugin.external.iac.DriftEntry
+	(*HealthResult)(nil),                        // 33: workflow.plugin.external.iac.HealthResult
+	(*Diagnostic)(nil),                          // 34: workflow.plugin.external.iac.Diagnostic
+	(*PlanDiagnostic)(nil),                      // 35: workflow.plugin.external.iac.PlanDiagnostic
+	(*PlanAction)(nil),                          // 36: workflow.plugin.external.iac.PlanAction
+	(*IaCPlan)(nil),                             // 37: workflow.plugin.external.iac.IaCPlan
+	(*ActionError)(nil),                         // 38: workflow.plugin.external.iac.ActionError
+	(*DestroyResult)(nil),                       // 39: workflow.plugin.external.iac.DestroyResult
+	(*BootstrapResult)(nil),                     // 40: workflow.plugin.external.iac.BootstrapResult
+	(*MigrationRepairRequest)(nil),              // 41: workflow.plugin.external.iac.MigrationRepairRequest
+	(*MigrationRepairResult)(nil),               // 42: workflow.plugin.external.iac.MigrationRepairResult
+	(*InitializeRequest)(nil),                   // 43: workflow.plugin.external.iac.InitializeRequest
+	(*InitializeResponse)(nil),                  // 44: workflow.plugin.external.iac.InitializeResponse
+	(*NameRequest)(nil),                         // 45: workflow.plugin.external.iac.NameRequest
+	(*NameResponse)(nil),                        // 46: workflow.plugin.external.iac.NameResponse
+	(*VersionRequest)(nil),                      // 47: workflow.plugin.external.iac.VersionRequest
+	(*VersionResponse)(nil),                     // 48: workflow.plugin.external.iac.VersionResponse
+	(*CapabilitiesRequest)(nil),                 // 49: workflow.plugin.external.iac.CapabilitiesRequest
+	(*CapabilitiesResponse)(nil),                // 50: workflow.plugin.external.iac.CapabilitiesResponse
+	(*PlanRequest)(nil),                         // 51: workflow.plugin.external.iac.PlanRequest
+	(*PlanResponse)(nil),                        // 52: workflow.plugin.external.iac.PlanResponse
+	(*DestroyRequest)(nil),                      // 53: workflow.plugin.external.iac.DestroyRequest
+	(*DestroyResponse)(nil),                     // 54: workflow.plugin.external.iac.DestroyResponse
+	(*StatusRequest)(nil),                       // 55: workflow.plugin.external.iac.StatusRequest
+	(*StatusResponse)(nil),                      // 56: workflow.plugin.external.iac.StatusResponse
+	(*ImportRequest)(nil),                       // 57: workflow.plugin.external.iac.ImportRequest
+	(*ImportResponse)(nil),                      // 58: workflow.plugin.external.iac.ImportResponse
+	(*ResolveSizingRequest)(nil),                // 59: workflow.plugin.external.iac.ResolveSizingRequest
+	(*ResolveSizingResponse)(nil),               // 60: workflow.plugin.external.iac.ResolveSizingResponse
+	(*BootstrapStateBackendRequest)(nil),        // 61: workflow.plugin.external.iac.BootstrapStateBackendRequest
+	(*BootstrapStateBackendResponse)(nil),       // 62: workflow.plugin.external.iac.BootstrapStateBackendResponse
+	(*EnumerateAllRequest)(nil),                 // 63: workflow.plugin.external.iac.EnumerateAllRequest
+	(*EnumerateAllResponse)(nil),                // 64: workflow.plugin.external.iac.EnumerateAllResponse
+	(*EnumerateByTagRequest)(nil),               // 65: workflow.plugin.external.iac.EnumerateByTagRequest
+	(*EnumerateByTagResponse)(nil),              // 66: workflow.plugin.external.iac.EnumerateByTagResponse
+	(*DetectDriftRequest)(nil),                  // 67: workflow.plugin.external.iac.DetectDriftRequest
+	(*DetectDriftResponse)(nil),                 // 68: workflow.plugin.external.iac.DetectDriftResponse
+	(*DetectDriftWithSpecsRequest)(nil),         // 69: workflow.plugin.external.iac.DetectDriftWithSpecsRequest
+	(*DetectDriftWithSpecsResponse)(nil),        // 70: workflow.plugin.external.iac.DetectDriftWithSpecsResponse
+	(*RevokeProviderCredentialRequest)(nil),     // 71: workflow.plugin.external.iac.RevokeProviderCredentialRequest
+	(*RevokeProviderCredentialResponse)(nil),    // 72: workflow.plugin.external.iac.RevokeProviderCredentialResponse
+	(*ListRegionsRequest)(nil),                  // 73: workflow.plugin.external.iac.ListRegionsRequest
+	(*ProviderRegion)(nil),                      // 74: workflow.plugin.external.iac.ProviderRegion
+	(*ListRegionsResponse)(nil),                 // 75: workflow.plugin.external.iac.ListRegionsResponse
+	(*GetOwnerRequest)(nil),                     // 76: workflow.plugin.external.iac.GetOwnerRequest
+	(*GetOwnerResponse)(nil),                    // 77: workflow.plugin.external.iac.GetOwnerResponse
+	(*SetOwnerRequest)(nil),                     // 78: workflow.plugin.external.iac.SetOwnerRequest
+	(*SetOwnerResponse)(nil),                    // 79: workflow.plugin.external.iac.SetOwnerResponse
+	(*ListOwnersRequest)(nil),                   // 80: workflow.plugin.external.iac.ListOwnersRequest
+	(*OwnedResource)(nil),                       // 81: workflow.plugin.external.iac.OwnedResource
+	(*ListOwnersResponse)(nil),                  // 82: workflow.plugin.external.iac.ListOwnersResponse
+	(*FinalizeApplyRequest)(nil),                // 83: workflow.plugin.external.iac.FinalizeApplyRequest
+	(*FinalizeApplyResponse)(nil),               // 84: workflow.plugin.external.iac.FinalizeApplyResponse
+	(*RepairDirtyMigrationRequest)(nil),         // 85: workflow.plugin.external.iac.RepairDirtyMigrationRequest
+	(*RepairDirtyMigrationResponse)(nil),        // 86: workflow.plugin.external.iac.RepairDirtyMigrationResponse
+	(*ValidatePlanRequest)(nil),                 // 87: workflow.plugin.external.iac.ValidatePlanRequest
+	(*ValidatePlanResponse)(nil),                // 88: workflow.plugin.external.iac.ValidatePlanResponse
+	(*DetectDriftConfigRequest)(nil),            // 89: workflow.plugin.external.iac.DetectDriftConfigRequest
+	(*DetectDriftConfigResponse)(nil),           // 90: workflow.plugin.external.iac.DetectDriftConfigResponse
+	(*CaptureLogsRequest)(nil),                  // 91: workflow.plugin.external.iac.CaptureLogsRequest
+	(*LogChunk)(nil),                            // 92: workflow.plugin.external.iac.LogChunk
+	(*JobSpec)(nil),                             // 93: workflow.plugin.external.iac.JobSpec
+	(*JobTerminationSpec)(nil),                  // 94: workflow.plugin.external.iac.JobTerminationSpec
+	(*JobAlertSpec)(nil),                        // 95: workflow.plugin.external.iac.JobAlertSpec
+	(*JobLogDestinationSpec)(nil),               // 96: workflow.plugin.external.iac.JobLogDestinationSpec
+	(*JobHandle)(nil),                           // 97: workflow.plugin.external.iac.JobHandle
+	(*JobStatusReply)(nil),                      // 98: workflow.plugin.external.iac.JobStatusReply
+	(*ResourceCreateRequest)(nil),               // 99: workflow.plugin.external.iac.ResourceCreateRequest
+	(*ResourceCreateResponse)(nil),              // 100: workflow.plugin.external.iac.ResourceCreateResponse
+	(*ResourceReadRequest)(nil),                 // 101: workflow.plugin.external.iac.ResourceReadRequest
+	(*ResourceReadResponse)(nil),                // 102: workflow.plugin.external.iac.ResourceReadResponse
+	(*ResourceUpdateRequest)(nil),               // 103: workflow.plugin.external.iac.ResourceUpdateRequest
+	(*ResourceUpdateResponse)(nil),              // 104: workflow.plugin.external.iac.ResourceUpdateResponse
+	(*ResourceDeleteRequest)(nil),               // 105: workflow.plugin.external.iac.ResourceDeleteRequest
+	(*ResourceDeleteResponse)(nil),              // 106: workflow.plugin.external.iac.ResourceDeleteResponse
+	(*ResourceDiffRequest)(nil),                 // 107: workflow.plugin.external.iac.ResourceDiffRequest
+	(*ResourceDiffResponse)(nil),                // 108: workflow.plugin.external.iac.ResourceDiffResponse
+	(*ResourceScaleRequest)(nil),                // 109: workflow.plugin.external.iac.ResourceScaleRequest
+	(*ResourceScaleResponse)(nil),               // 110: workflow.plugin.external.iac.ResourceScaleResponse
+	(*ResourceHealthCheckRequest)(nil),          // 111: workflow.plugin.external.iac.ResourceHealthCheckRequest
+	(*ResourceHealthCheckResponse)(nil),         // 112: workflow.plugin.external.iac.ResourceHealthCheckResponse
+	(*SensitiveKeysRequest)(nil),                // 113: workflow.plugin.external.iac.SensitiveKeysRequest
+	(*SensitiveKeysResponse)(nil),               // 114: workflow.plugin.external.iac.SensitiveKeysResponse
+	(*TroubleshootRequest)(nil),                 // 115: workflow.plugin.external.iac.TroubleshootRequest
+	(*TroubleshootResponse)(nil),                // 116: workflow.plugin.external.iac.TroubleshootResponse
+	(*IaCState)(nil),                            // 117: workflow.plugin.external.iac.IaCState
+	(*ConfigureRequest)(nil),                    // 118: workflow.plugin.external.iac.ConfigureRequest
+	(*ConfigureResponse)(nil),                   // 119: workflow.plugin.external.iac.ConfigureResponse
+	(*GetStateRequest)(nil),                     // 120: workflow.plugin.external.iac.GetStateRequest
+	(*GetStateResponse)(nil),                    // 121: workflow.plugin.external.iac.GetStateResponse
+	(*SaveStateRequest)(nil),                    // 122: workflow.plugin.external.iac.SaveStateRequest
+	(*SaveStateResponse)(nil),                   // 123: workflow.plugin.external.iac.SaveStateResponse
+	(*ListStatesRequest)(nil),                   // 124: workflow.plugin.external.iac.ListStatesRequest
+	(*ListStatesResponse)(nil),                  // 125: workflow.plugin.external.iac.ListStatesResponse
+	(*DeleteStateRequest)(nil),                  // 126: workflow.plugin.external.iac.DeleteStateRequest
+	(*DeleteStateResponse)(nil),                 // 127: workflow.plugin.external.iac.DeleteStateResponse
+	(*LockRequest)(nil),                         // 128: workflow.plugin.external.iac.LockRequest
+	(*LockResponse)(nil),                        // 129: workflow.plugin.external.iac.LockResponse
+	(*UnlockRequest)(nil),                       // 130: workflow.plugin.external.iac.UnlockRequest
+	(*UnlockResponse)(nil),                      // 131: workflow.plugin.external.iac.UnlockResponse
+	(*ListBackendNamesRequest)(nil),             // 132: workflow.plugin.external.iac.ListBackendNamesRequest
+	(*ListBackendNamesResponse)(nil),            // 133: workflow.plugin.external.iac.ListBackendNamesResponse
+	(*ResourceSensitiveInputPathsRequest)(nil),  // 134: workflow.plugin.external.iac.ResourceSensitiveInputPathsRequest
+	(*ResourceSensitiveInputPathsResponse)(nil), // 135: workflow.plugin.external.iac.ResourceSensitiveInputPathsResponse
+	(*ExistingImageRolloutRequest)(nil),         // 136: workflow.plugin.external.iac.ExistingImageRolloutRequest
+	(*ExistingImageObservationRequest)(nil),     // 137: workflow.plugin.external.iac.ExistingImageObservationRequest
+	(*ExistingImageRolloutResult)(nil),          // 138: workflow.plugin.external.iac.ExistingImageRolloutResult
+	nil,                                         // 139: workflow.plugin.external.iac.ResourceOutput.SensitiveEntry
+	nil,                                         // 140: workflow.plugin.external.iac.IaCPlan.InputSnapshotEntry
+	nil,                                         // 141: workflow.plugin.external.iac.BootstrapResult.EnvVarsEntry
+	nil,                                         // 142: workflow.plugin.external.iac.MigrationRepairRequest.EnvEntry
+	nil,                                         // 143: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.SpecsEntry
+	nil,                                         // 144: workflow.plugin.external.iac.DetectDriftConfigRequest.SpecsEntry
+	nil,                                         // 145: workflow.plugin.external.iac.JobSpec.EnvVarsEntry
+	nil,                                         // 146: workflow.plugin.external.iac.JobSpec.EnvVarsSecretEntry
+	nil,                                         // 147: workflow.plugin.external.iac.JobLogDestinationSpec.HeadersEntry
+	nil,                                         // 148: workflow.plugin.external.iac.JobHandle.MetadataEntry
+	nil,                                         // 149: workflow.plugin.external.iac.ListStatesRequest.FilterEntry
+	(*timestamppb.Timestamp)(nil),               // 150: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                       // 151: google.protobuf.Empty
 }
 var file_iac_proto_depIdxs = []int32{
-	12,  // 0: workflow.plugin.external.iac.ResourceSpec.hints:type_name -> workflow.plugin.external.iac.ResourceHints
-	146, // 1: workflow.plugin.external.iac.ResourceState.created_at:type_name -> google.protobuf.Timestamp
-	146, // 2: workflow.plugin.external.iac.ResourceState.updated_at:type_name -> google.protobuf.Timestamp
-	146, // 3: workflow.plugin.external.iac.ResourceState.last_drift_check:type_name -> google.protobuf.Timestamp
-	135, // 4: workflow.plugin.external.iac.ResourceOutput.sensitive:type_name -> workflow.plugin.external.iac.ResourceOutput.SensitiveEntry
-	18,  // 5: workflow.plugin.external.iac.DiffResult.changes:type_name -> workflow.plugin.external.iac.FieldChange
+	13,  // 0: workflow.plugin.external.iac.ResourceSpec.hints:type_name -> workflow.plugin.external.iac.ResourceHints
+	150, // 1: workflow.plugin.external.iac.ResourceState.created_at:type_name -> google.protobuf.Timestamp
+	150, // 2: workflow.plugin.external.iac.ResourceState.updated_at:type_name -> google.protobuf.Timestamp
+	150, // 3: workflow.plugin.external.iac.ResourceState.last_drift_check:type_name -> google.protobuf.Timestamp
+	139, // 4: workflow.plugin.external.iac.ResourceOutput.sensitive:type_name -> workflow.plugin.external.iac.ResourceOutput.SensitiveEntry
+	19,  // 5: workflow.plugin.external.iac.DiffResult.changes:type_name -> workflow.plugin.external.iac.FieldChange
 	1,   // 6: workflow.plugin.external.iac.IaCRequirement.kind:type_name -> workflow.plugin.external.iac.RequirementKind
 	2,   // 7: workflow.plugin.external.iac.IaCRequirement.runtimes:type_name -> workflow.plugin.external.iac.RequirementRuntime
 	3,   // 8: workflow.plugin.external.iac.IaCRequirement.telemetry_signals:type_name -> workflow.plugin.external.iac.TelemetrySignal
 	4,   // 9: workflow.plugin.external.iac.IaCRequirement.observability_backends:type_name -> workflow.plugin.external.iac.ObservabilityBackend
 	5,   // 10: workflow.plugin.external.iac.IaCRequirement.deployment_modes:type_name -> workflow.plugin.external.iac.DeploymentMode
-	22,  // 11: workflow.plugin.external.iac.DiscoverRequirementsRequest.context:type_name -> workflow.plugin.external.iac.RequirementContext
-	23,  // 12: workflow.plugin.external.iac.RequirementContext.modules:type_name -> workflow.plugin.external.iac.ModuleRef
-	20,  // 13: workflow.plugin.external.iac.DiscoverRequirementsResponse.requirements:type_name -> workflow.plugin.external.iac.IaCRequirement
+	23,  // 11: workflow.plugin.external.iac.DiscoverRequirementsRequest.context:type_name -> workflow.plugin.external.iac.RequirementContext
+	24,  // 12: workflow.plugin.external.iac.RequirementContext.modules:type_name -> workflow.plugin.external.iac.ModuleRef
+	21,  // 13: workflow.plugin.external.iac.DiscoverRequirementsResponse.requirements:type_name -> workflow.plugin.external.iac.IaCRequirement
 	2,   // 14: workflow.plugin.external.iac.MapRequirementsRequest.runtime:type_name -> workflow.plugin.external.iac.RequirementRuntime
-	20,  // 15: workflow.plugin.external.iac.MapRequirementsRequest.requirements:type_name -> workflow.plugin.external.iac.IaCRequirement
-	27,  // 16: workflow.plugin.external.iac.MapRequirementsResponse.rejected:type_name -> workflow.plugin.external.iac.RequirementDiagnostic
-	26,  // 17: workflow.plugin.external.iac.MapRequirementsResponse.modules:type_name -> workflow.plugin.external.iac.DerivedModuleSpec
-	28,  // 18: workflow.plugin.external.iac.MapRequirementsResponse.notes:type_name -> workflow.plugin.external.iac.RequirementNote
+	21,  // 15: workflow.plugin.external.iac.MapRequirementsRequest.requirements:type_name -> workflow.plugin.external.iac.IaCRequirement
+	28,  // 16: workflow.plugin.external.iac.MapRequirementsResponse.rejected:type_name -> workflow.plugin.external.iac.RequirementDiagnostic
+	27,  // 17: workflow.plugin.external.iac.MapRequirementsResponse.modules:type_name -> workflow.plugin.external.iac.DerivedModuleSpec
+	29,  // 18: workflow.plugin.external.iac.MapRequirementsResponse.notes:type_name -> workflow.plugin.external.iac.RequirementNote
 	0,   // 19: workflow.plugin.external.iac.DriftResult.class:type_name -> workflow.plugin.external.iac.DriftClass
-	146, // 20: workflow.plugin.external.iac.Diagnostic.at:type_name -> google.protobuf.Timestamp
+	150, // 20: workflow.plugin.external.iac.Diagnostic.at:type_name -> google.protobuf.Timestamp
 	6,   // 21: workflow.plugin.external.iac.PlanDiagnostic.severity:type_name -> workflow.plugin.external.iac.PlanDiagnosticSeverity
-	10,  // 22: workflow.plugin.external.iac.PlanAction.resource:type_name -> workflow.plugin.external.iac.ResourceSpec
-	15,  // 23: workflow.plugin.external.iac.PlanAction.current:type_name -> workflow.plugin.external.iac.ResourceState
-	18,  // 24: workflow.plugin.external.iac.PlanAction.changes:type_name -> workflow.plugin.external.iac.FieldChange
-	35,  // 25: workflow.plugin.external.iac.IaCPlan.actions:type_name -> workflow.plugin.external.iac.PlanAction
-	146, // 26: workflow.plugin.external.iac.IaCPlan.created_at:type_name -> google.protobuf.Timestamp
-	136, // 27: workflow.plugin.external.iac.IaCPlan.input_snapshot:type_name -> workflow.plugin.external.iac.IaCPlan.InputSnapshotEntry
-	37,  // 28: workflow.plugin.external.iac.DestroyResult.errors:type_name -> workflow.plugin.external.iac.ActionError
-	137, // 29: workflow.plugin.external.iac.BootstrapResult.env_vars:type_name -> workflow.plugin.external.iac.BootstrapResult.EnvVarsEntry
-	138, // 30: workflow.plugin.external.iac.MigrationRepairRequest.env:type_name -> workflow.plugin.external.iac.MigrationRepairRequest.EnvEntry
-	33,  // 31: workflow.plugin.external.iac.MigrationRepairResult.diagnostics:type_name -> workflow.plugin.external.iac.Diagnostic
-	14,  // 32: workflow.plugin.external.iac.CapabilitiesResponse.capabilities:type_name -> workflow.plugin.external.iac.IaCCapabilityDeclaration
-	10,  // 33: workflow.plugin.external.iac.PlanRequest.desired:type_name -> workflow.plugin.external.iac.ResourceSpec
-	15,  // 34: workflow.plugin.external.iac.PlanRequest.current:type_name -> workflow.plugin.external.iac.ResourceState
-	36,  // 35: workflow.plugin.external.iac.PlanResponse.plan:type_name -> workflow.plugin.external.iac.IaCPlan
-	11,  // 36: workflow.plugin.external.iac.DestroyRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
-	38,  // 37: workflow.plugin.external.iac.DestroyResponse.result:type_name -> workflow.plugin.external.iac.DestroyResult
-	11,  // 38: workflow.plugin.external.iac.StatusRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
-	17,  // 39: workflow.plugin.external.iac.StatusResponse.statuses:type_name -> workflow.plugin.external.iac.ResourceStatus
-	15,  // 40: workflow.plugin.external.iac.ImportResponse.state:type_name -> workflow.plugin.external.iac.ResourceState
-	12,  // 41: workflow.plugin.external.iac.ResolveSizingRequest.hints:type_name -> workflow.plugin.external.iac.ResourceHints
-	13,  // 42: workflow.plugin.external.iac.ResolveSizingResponse.sizing:type_name -> workflow.plugin.external.iac.ProviderSizing
-	39,  // 43: workflow.plugin.external.iac.BootstrapStateBackendResponse.result:type_name -> workflow.plugin.external.iac.BootstrapResult
-	16,  // 44: workflow.plugin.external.iac.EnumerateAllResponse.outputs:type_name -> workflow.plugin.external.iac.ResourceOutput
-	11,  // 45: workflow.plugin.external.iac.EnumerateByTagResponse.refs:type_name -> workflow.plugin.external.iac.ResourceRef
-	11,  // 46: workflow.plugin.external.iac.DetectDriftRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
-	30,  // 47: workflow.plugin.external.iac.DetectDriftResponse.drifts:type_name -> workflow.plugin.external.iac.DriftResult
-	11,  // 48: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
-	139, // 49: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.specs:type_name -> workflow.plugin.external.iac.DetectDriftWithSpecsRequest.SpecsEntry
-	30,  // 50: workflow.plugin.external.iac.DetectDriftWithSpecsResponse.drifts:type_name -> workflow.plugin.external.iac.DriftResult
-	73,  // 51: workflow.plugin.external.iac.ListRegionsResponse.regions:type_name -> workflow.plugin.external.iac.ProviderRegion
-	11,  // 52: workflow.plugin.external.iac.GetOwnerRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	11,  // 53: workflow.plugin.external.iac.SetOwnerRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	11,  // 54: workflow.plugin.external.iac.OwnedResource.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	80,  // 55: workflow.plugin.external.iac.ListOwnersResponse.resources:type_name -> workflow.plugin.external.iac.OwnedResource
-	37,  // 56: workflow.plugin.external.iac.FinalizeApplyResponse.errors:type_name -> workflow.plugin.external.iac.ActionError
-	40,  // 57: workflow.plugin.external.iac.RepairDirtyMigrationRequest.request:type_name -> workflow.plugin.external.iac.MigrationRepairRequest
-	41,  // 58: workflow.plugin.external.iac.RepairDirtyMigrationResponse.result:type_name -> workflow.plugin.external.iac.MigrationRepairResult
-	36,  // 59: workflow.plugin.external.iac.ValidatePlanRequest.plan:type_name -> workflow.plugin.external.iac.IaCPlan
-	34,  // 60: workflow.plugin.external.iac.ValidatePlanResponse.diagnostics:type_name -> workflow.plugin.external.iac.PlanDiagnostic
-	11,  // 61: workflow.plugin.external.iac.DetectDriftConfigRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
-	140, // 62: workflow.plugin.external.iac.DetectDriftConfigRequest.specs:type_name -> workflow.plugin.external.iac.DetectDriftConfigRequest.SpecsEntry
-	30,  // 63: workflow.plugin.external.iac.DetectDriftConfigResponse.drifts:type_name -> workflow.plugin.external.iac.DriftResult
+	11,  // 22: workflow.plugin.external.iac.PlanAction.resource:type_name -> workflow.plugin.external.iac.ResourceSpec
+	16,  // 23: workflow.plugin.external.iac.PlanAction.current:type_name -> workflow.plugin.external.iac.ResourceState
+	19,  // 24: workflow.plugin.external.iac.PlanAction.changes:type_name -> workflow.plugin.external.iac.FieldChange
+	36,  // 25: workflow.plugin.external.iac.IaCPlan.actions:type_name -> workflow.plugin.external.iac.PlanAction
+	150, // 26: workflow.plugin.external.iac.IaCPlan.created_at:type_name -> google.protobuf.Timestamp
+	140, // 27: workflow.plugin.external.iac.IaCPlan.input_snapshot:type_name -> workflow.plugin.external.iac.IaCPlan.InputSnapshotEntry
+	38,  // 28: workflow.plugin.external.iac.DestroyResult.errors:type_name -> workflow.plugin.external.iac.ActionError
+	141, // 29: workflow.plugin.external.iac.BootstrapResult.env_vars:type_name -> workflow.plugin.external.iac.BootstrapResult.EnvVarsEntry
+	142, // 30: workflow.plugin.external.iac.MigrationRepairRequest.env:type_name -> workflow.plugin.external.iac.MigrationRepairRequest.EnvEntry
+	34,  // 31: workflow.plugin.external.iac.MigrationRepairResult.diagnostics:type_name -> workflow.plugin.external.iac.Diagnostic
+	15,  // 32: workflow.plugin.external.iac.CapabilitiesResponse.capabilities:type_name -> workflow.plugin.external.iac.IaCCapabilityDeclaration
+	11,  // 33: workflow.plugin.external.iac.PlanRequest.desired:type_name -> workflow.plugin.external.iac.ResourceSpec
+	16,  // 34: workflow.plugin.external.iac.PlanRequest.current:type_name -> workflow.plugin.external.iac.ResourceState
+	37,  // 35: workflow.plugin.external.iac.PlanResponse.plan:type_name -> workflow.plugin.external.iac.IaCPlan
+	12,  // 36: workflow.plugin.external.iac.DestroyRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
+	39,  // 37: workflow.plugin.external.iac.DestroyResponse.result:type_name -> workflow.plugin.external.iac.DestroyResult
+	12,  // 38: workflow.plugin.external.iac.StatusRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
+	18,  // 39: workflow.plugin.external.iac.StatusResponse.statuses:type_name -> workflow.plugin.external.iac.ResourceStatus
+	16,  // 40: workflow.plugin.external.iac.ImportResponse.state:type_name -> workflow.plugin.external.iac.ResourceState
+	13,  // 41: workflow.plugin.external.iac.ResolveSizingRequest.hints:type_name -> workflow.plugin.external.iac.ResourceHints
+	14,  // 42: workflow.plugin.external.iac.ResolveSizingResponse.sizing:type_name -> workflow.plugin.external.iac.ProviderSizing
+	40,  // 43: workflow.plugin.external.iac.BootstrapStateBackendResponse.result:type_name -> workflow.plugin.external.iac.BootstrapResult
+	17,  // 44: workflow.plugin.external.iac.EnumerateAllResponse.outputs:type_name -> workflow.plugin.external.iac.ResourceOutput
+	12,  // 45: workflow.plugin.external.iac.EnumerateByTagResponse.refs:type_name -> workflow.plugin.external.iac.ResourceRef
+	12,  // 46: workflow.plugin.external.iac.DetectDriftRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
+	31,  // 47: workflow.plugin.external.iac.DetectDriftResponse.drifts:type_name -> workflow.plugin.external.iac.DriftResult
+	12,  // 48: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
+	143, // 49: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.specs:type_name -> workflow.plugin.external.iac.DetectDriftWithSpecsRequest.SpecsEntry
+	31,  // 50: workflow.plugin.external.iac.DetectDriftWithSpecsResponse.drifts:type_name -> workflow.plugin.external.iac.DriftResult
+	74,  // 51: workflow.plugin.external.iac.ListRegionsResponse.regions:type_name -> workflow.plugin.external.iac.ProviderRegion
+	12,  // 52: workflow.plugin.external.iac.GetOwnerRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	12,  // 53: workflow.plugin.external.iac.SetOwnerRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	12,  // 54: workflow.plugin.external.iac.OwnedResource.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	81,  // 55: workflow.plugin.external.iac.ListOwnersResponse.resources:type_name -> workflow.plugin.external.iac.OwnedResource
+	38,  // 56: workflow.plugin.external.iac.FinalizeApplyResponse.errors:type_name -> workflow.plugin.external.iac.ActionError
+	41,  // 57: workflow.plugin.external.iac.RepairDirtyMigrationRequest.request:type_name -> workflow.plugin.external.iac.MigrationRepairRequest
+	42,  // 58: workflow.plugin.external.iac.RepairDirtyMigrationResponse.result:type_name -> workflow.plugin.external.iac.MigrationRepairResult
+	37,  // 59: workflow.plugin.external.iac.ValidatePlanRequest.plan:type_name -> workflow.plugin.external.iac.IaCPlan
+	35,  // 60: workflow.plugin.external.iac.ValidatePlanResponse.diagnostics:type_name -> workflow.plugin.external.iac.PlanDiagnostic
+	12,  // 61: workflow.plugin.external.iac.DetectDriftConfigRequest.refs:type_name -> workflow.plugin.external.iac.ResourceRef
+	144, // 62: workflow.plugin.external.iac.DetectDriftConfigRequest.specs:type_name -> workflow.plugin.external.iac.DetectDriftConfigRequest.SpecsEntry
+	31,  // 63: workflow.plugin.external.iac.DetectDriftConfigResponse.drifts:type_name -> workflow.plugin.external.iac.DriftResult
 	8,   // 64: workflow.plugin.external.iac.CaptureLogsRequest.log_type:type_name -> workflow.plugin.external.iac.LogCaptureType
-	141, // 65: workflow.plugin.external.iac.JobSpec.env_vars:type_name -> workflow.plugin.external.iac.JobSpec.EnvVarsEntry
-	142, // 66: workflow.plugin.external.iac.JobSpec.env_vars_secret:type_name -> workflow.plugin.external.iac.JobSpec.EnvVarsSecretEntry
-	93,  // 67: workflow.plugin.external.iac.JobSpec.termination:type_name -> workflow.plugin.external.iac.JobTerminationSpec
-	94,  // 68: workflow.plugin.external.iac.JobSpec.alerts:type_name -> workflow.plugin.external.iac.JobAlertSpec
-	95,  // 69: workflow.plugin.external.iac.JobSpec.log_destinations:type_name -> workflow.plugin.external.iac.JobLogDestinationSpec
-	11,  // 70: workflow.plugin.external.iac.JobSpec.target:type_name -> workflow.plugin.external.iac.ResourceRef
-	143, // 71: workflow.plugin.external.iac.JobLogDestinationSpec.headers:type_name -> workflow.plugin.external.iac.JobLogDestinationSpec.HeadersEntry
-	144, // 72: workflow.plugin.external.iac.JobHandle.metadata:type_name -> workflow.plugin.external.iac.JobHandle.MetadataEntry
-	96,  // 73: workflow.plugin.external.iac.JobStatusReply.handle:type_name -> workflow.plugin.external.iac.JobHandle
+	145, // 65: workflow.plugin.external.iac.JobSpec.env_vars:type_name -> workflow.plugin.external.iac.JobSpec.EnvVarsEntry
+	146, // 66: workflow.plugin.external.iac.JobSpec.env_vars_secret:type_name -> workflow.plugin.external.iac.JobSpec.EnvVarsSecretEntry
+	94,  // 67: workflow.plugin.external.iac.JobSpec.termination:type_name -> workflow.plugin.external.iac.JobTerminationSpec
+	95,  // 68: workflow.plugin.external.iac.JobSpec.alerts:type_name -> workflow.plugin.external.iac.JobAlertSpec
+	96,  // 69: workflow.plugin.external.iac.JobSpec.log_destinations:type_name -> workflow.plugin.external.iac.JobLogDestinationSpec
+	12,  // 70: workflow.plugin.external.iac.JobSpec.target:type_name -> workflow.plugin.external.iac.ResourceRef
+	147, // 71: workflow.plugin.external.iac.JobLogDestinationSpec.headers:type_name -> workflow.plugin.external.iac.JobLogDestinationSpec.HeadersEntry
+	148, // 72: workflow.plugin.external.iac.JobHandle.metadata:type_name -> workflow.plugin.external.iac.JobHandle.MetadataEntry
+	97,  // 73: workflow.plugin.external.iac.JobStatusReply.handle:type_name -> workflow.plugin.external.iac.JobHandle
 	9,   // 74: workflow.plugin.external.iac.JobStatusReply.state:type_name -> workflow.plugin.external.iac.JobState
-	10,  // 75: workflow.plugin.external.iac.ResourceCreateRequest.spec:type_name -> workflow.plugin.external.iac.ResourceSpec
-	16,  // 76: workflow.plugin.external.iac.ResourceCreateResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
-	11,  // 77: workflow.plugin.external.iac.ResourceReadRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	16,  // 78: workflow.plugin.external.iac.ResourceReadResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
-	11,  // 79: workflow.plugin.external.iac.ResourceUpdateRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	10,  // 80: workflow.plugin.external.iac.ResourceUpdateRequest.spec:type_name -> workflow.plugin.external.iac.ResourceSpec
-	15,  // 81: workflow.plugin.external.iac.ResourceUpdateRequest.prior_state:type_name -> workflow.plugin.external.iac.ResourceState
-	16,  // 82: workflow.plugin.external.iac.ResourceUpdateResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
-	11,  // 83: workflow.plugin.external.iac.ResourceDeleteRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	10,  // 84: workflow.plugin.external.iac.ResourceDiffRequest.desired:type_name -> workflow.plugin.external.iac.ResourceSpec
-	16,  // 85: workflow.plugin.external.iac.ResourceDiffRequest.current:type_name -> workflow.plugin.external.iac.ResourceOutput
-	19,  // 86: workflow.plugin.external.iac.ResourceDiffResponse.result:type_name -> workflow.plugin.external.iac.DiffResult
-	11,  // 87: workflow.plugin.external.iac.ResourceScaleRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	16,  // 88: workflow.plugin.external.iac.ResourceScaleResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
-	11,  // 89: workflow.plugin.external.iac.ResourceHealthCheckRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	32,  // 90: workflow.plugin.external.iac.ResourceHealthCheckResponse.result:type_name -> workflow.plugin.external.iac.HealthResult
-	11,  // 91: workflow.plugin.external.iac.TroubleshootRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
-	33,  // 92: workflow.plugin.external.iac.TroubleshootResponse.diagnostics:type_name -> workflow.plugin.external.iac.Diagnostic
-	116, // 93: workflow.plugin.external.iac.GetStateResponse.state:type_name -> workflow.plugin.external.iac.IaCState
-	116, // 94: workflow.plugin.external.iac.SaveStateRequest.state:type_name -> workflow.plugin.external.iac.IaCState
-	145, // 95: workflow.plugin.external.iac.ListStatesRequest.filter:type_name -> workflow.plugin.external.iac.ListStatesRequest.FilterEntry
-	116, // 96: workflow.plugin.external.iac.ListStatesResponse.states:type_name -> workflow.plugin.external.iac.IaCState
-	10,  // 97: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.SpecsEntry.value:type_name -> workflow.plugin.external.iac.ResourceSpec
-	10,  // 98: workflow.plugin.external.iac.DetectDriftConfigRequest.SpecsEntry.value:type_name -> workflow.plugin.external.iac.ResourceSpec
-	42,  // 99: workflow.plugin.external.iac.IaCProviderRequired.Initialize:input_type -> workflow.plugin.external.iac.InitializeRequest
-	44,  // 100: workflow.plugin.external.iac.IaCProviderRequired.Name:input_type -> workflow.plugin.external.iac.NameRequest
-	46,  // 101: workflow.plugin.external.iac.IaCProviderRequired.Version:input_type -> workflow.plugin.external.iac.VersionRequest
-	48,  // 102: workflow.plugin.external.iac.IaCProviderRequired.Capabilities:input_type -> workflow.plugin.external.iac.CapabilitiesRequest
-	50,  // 103: workflow.plugin.external.iac.IaCProviderRequired.Plan:input_type -> workflow.plugin.external.iac.PlanRequest
-	52,  // 104: workflow.plugin.external.iac.IaCProviderRequired.Destroy:input_type -> workflow.plugin.external.iac.DestroyRequest
-	54,  // 105: workflow.plugin.external.iac.IaCProviderRequired.Status:input_type -> workflow.plugin.external.iac.StatusRequest
-	56,  // 106: workflow.plugin.external.iac.IaCProviderRequired.Import:input_type -> workflow.plugin.external.iac.ImportRequest
-	58,  // 107: workflow.plugin.external.iac.IaCProviderRequired.ResolveSizing:input_type -> workflow.plugin.external.iac.ResolveSizingRequest
-	60,  // 108: workflow.plugin.external.iac.IaCProviderRequired.BootstrapStateBackend:input_type -> workflow.plugin.external.iac.BootstrapStateBackendRequest
-	62,  // 109: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateAll:input_type -> workflow.plugin.external.iac.EnumerateAllRequest
-	64,  // 110: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateByTag:input_type -> workflow.plugin.external.iac.EnumerateByTagRequest
-	66,  // 111: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDrift:input_type -> workflow.plugin.external.iac.DetectDriftRequest
-	68,  // 112: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDriftWithSpecs:input_type -> workflow.plugin.external.iac.DetectDriftWithSpecsRequest
-	70,  // 113: workflow.plugin.external.iac.IaCProviderCredentialRevoker.RevokeProviderCredential:input_type -> workflow.plugin.external.iac.RevokeProviderCredentialRequest
-	72,  // 114: workflow.plugin.external.iac.IaCProviderRegionLister.ListRegions:input_type -> workflow.plugin.external.iac.ListRegionsRequest
-	75,  // 115: workflow.plugin.external.iac.IaCProviderOwnership.GetOwner:input_type -> workflow.plugin.external.iac.GetOwnerRequest
-	77,  // 116: workflow.plugin.external.iac.IaCProviderOwnership.SetOwner:input_type -> workflow.plugin.external.iac.SetOwnerRequest
-	79,  // 117: workflow.plugin.external.iac.IaCProviderOwnership.ListOwners:input_type -> workflow.plugin.external.iac.ListOwnersRequest
-	82,  // 118: workflow.plugin.external.iac.IaCProviderFinalizer.FinalizeApply:input_type -> workflow.plugin.external.iac.FinalizeApplyRequest
-	84,  // 119: workflow.plugin.external.iac.IaCProviderMigrationRepairer.RepairDirtyMigration:input_type -> workflow.plugin.external.iac.RepairDirtyMigrationRequest
-	86,  // 120: workflow.plugin.external.iac.IaCProviderValidator.ValidatePlan:input_type -> workflow.plugin.external.iac.ValidatePlanRequest
-	88,  // 121: workflow.plugin.external.iac.IaCProviderDriftConfigDetector.DetectDriftConfig:input_type -> workflow.plugin.external.iac.DetectDriftConfigRequest
-	90,  // 122: workflow.plugin.external.iac.IaCProviderLogCapture.CaptureLogs:input_type -> workflow.plugin.external.iac.CaptureLogsRequest
-	92,  // 123: workflow.plugin.external.iac.IaCProviderRunner.RunJob:input_type -> workflow.plugin.external.iac.JobSpec
-	96,  // 124: workflow.plugin.external.iac.IaCProviderRunner.JobStatus:input_type -> workflow.plugin.external.iac.JobHandle
-	96,  // 125: workflow.plugin.external.iac.IaCProviderRunner.JobLogs:input_type -> workflow.plugin.external.iac.JobHandle
-	96,  // 126: workflow.plugin.external.iac.IaCProviderJobCanceler.CancelJob:input_type -> workflow.plugin.external.iac.JobHandle
-	21,  // 127: workflow.plugin.external.iac.IaCRequirementDiscovery.DiscoverRequirements:input_type -> workflow.plugin.external.iac.DiscoverRequirementsRequest
-	25,  // 128: workflow.plugin.external.iac.IaCProviderRequirementMapper.MapRequirements:input_type -> workflow.plugin.external.iac.MapRequirementsRequest
-	98,  // 129: workflow.plugin.external.iac.ResourceDriver.Create:input_type -> workflow.plugin.external.iac.ResourceCreateRequest
-	100, // 130: workflow.plugin.external.iac.ResourceDriver.Read:input_type -> workflow.plugin.external.iac.ResourceReadRequest
-	102, // 131: workflow.plugin.external.iac.ResourceDriver.Update:input_type -> workflow.plugin.external.iac.ResourceUpdateRequest
-	104, // 132: workflow.plugin.external.iac.ResourceDriver.Delete:input_type -> workflow.plugin.external.iac.ResourceDeleteRequest
-	106, // 133: workflow.plugin.external.iac.ResourceDriver.Diff:input_type -> workflow.plugin.external.iac.ResourceDiffRequest
-	108, // 134: workflow.plugin.external.iac.ResourceDriver.Scale:input_type -> workflow.plugin.external.iac.ResourceScaleRequest
-	110, // 135: workflow.plugin.external.iac.ResourceDriver.HealthCheck:input_type -> workflow.plugin.external.iac.ResourceHealthCheckRequest
-	112, // 136: workflow.plugin.external.iac.ResourceDriver.SensitiveKeys:input_type -> workflow.plugin.external.iac.SensitiveKeysRequest
-	114, // 137: workflow.plugin.external.iac.ResourceDriver.Troubleshoot:input_type -> workflow.plugin.external.iac.TroubleshootRequest
-	117, // 138: workflow.plugin.external.iac.IaCStateBackend.Configure:input_type -> workflow.plugin.external.iac.ConfigureRequest
-	119, // 139: workflow.plugin.external.iac.IaCStateBackend.GetState:input_type -> workflow.plugin.external.iac.GetStateRequest
-	121, // 140: workflow.plugin.external.iac.IaCStateBackend.SaveState:input_type -> workflow.plugin.external.iac.SaveStateRequest
-	123, // 141: workflow.plugin.external.iac.IaCStateBackend.ListStates:input_type -> workflow.plugin.external.iac.ListStatesRequest
-	125, // 142: workflow.plugin.external.iac.IaCStateBackend.DeleteState:input_type -> workflow.plugin.external.iac.DeleteStateRequest
-	127, // 143: workflow.plugin.external.iac.IaCStateBackend.Lock:input_type -> workflow.plugin.external.iac.LockRequest
-	129, // 144: workflow.plugin.external.iac.IaCStateBackend.Unlock:input_type -> workflow.plugin.external.iac.UnlockRequest
-	131, // 145: workflow.plugin.external.iac.IaCStateBackend.ListBackendNames:input_type -> workflow.plugin.external.iac.ListBackendNamesRequest
-	133, // 146: workflow.plugin.external.iac.ResourceSensitiveInputDeclarer.SensitiveInputPaths:input_type -> workflow.plugin.external.iac.ResourceSensitiveInputPathsRequest
-	43,  // 147: workflow.plugin.external.iac.IaCProviderRequired.Initialize:output_type -> workflow.plugin.external.iac.InitializeResponse
-	45,  // 148: workflow.plugin.external.iac.IaCProviderRequired.Name:output_type -> workflow.plugin.external.iac.NameResponse
-	47,  // 149: workflow.plugin.external.iac.IaCProviderRequired.Version:output_type -> workflow.plugin.external.iac.VersionResponse
-	49,  // 150: workflow.plugin.external.iac.IaCProviderRequired.Capabilities:output_type -> workflow.plugin.external.iac.CapabilitiesResponse
-	51,  // 151: workflow.plugin.external.iac.IaCProviderRequired.Plan:output_type -> workflow.plugin.external.iac.PlanResponse
-	53,  // 152: workflow.plugin.external.iac.IaCProviderRequired.Destroy:output_type -> workflow.plugin.external.iac.DestroyResponse
-	55,  // 153: workflow.plugin.external.iac.IaCProviderRequired.Status:output_type -> workflow.plugin.external.iac.StatusResponse
-	57,  // 154: workflow.plugin.external.iac.IaCProviderRequired.Import:output_type -> workflow.plugin.external.iac.ImportResponse
-	59,  // 155: workflow.plugin.external.iac.IaCProviderRequired.ResolveSizing:output_type -> workflow.plugin.external.iac.ResolveSizingResponse
-	61,  // 156: workflow.plugin.external.iac.IaCProviderRequired.BootstrapStateBackend:output_type -> workflow.plugin.external.iac.BootstrapStateBackendResponse
-	63,  // 157: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateAll:output_type -> workflow.plugin.external.iac.EnumerateAllResponse
-	65,  // 158: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateByTag:output_type -> workflow.plugin.external.iac.EnumerateByTagResponse
-	67,  // 159: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDrift:output_type -> workflow.plugin.external.iac.DetectDriftResponse
-	69,  // 160: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDriftWithSpecs:output_type -> workflow.plugin.external.iac.DetectDriftWithSpecsResponse
-	71,  // 161: workflow.plugin.external.iac.IaCProviderCredentialRevoker.RevokeProviderCredential:output_type -> workflow.plugin.external.iac.RevokeProviderCredentialResponse
-	74,  // 162: workflow.plugin.external.iac.IaCProviderRegionLister.ListRegions:output_type -> workflow.plugin.external.iac.ListRegionsResponse
-	76,  // 163: workflow.plugin.external.iac.IaCProviderOwnership.GetOwner:output_type -> workflow.plugin.external.iac.GetOwnerResponse
-	78,  // 164: workflow.plugin.external.iac.IaCProviderOwnership.SetOwner:output_type -> workflow.plugin.external.iac.SetOwnerResponse
-	81,  // 165: workflow.plugin.external.iac.IaCProviderOwnership.ListOwners:output_type -> workflow.plugin.external.iac.ListOwnersResponse
-	83,  // 166: workflow.plugin.external.iac.IaCProviderFinalizer.FinalizeApply:output_type -> workflow.plugin.external.iac.FinalizeApplyResponse
-	85,  // 167: workflow.plugin.external.iac.IaCProviderMigrationRepairer.RepairDirtyMigration:output_type -> workflow.plugin.external.iac.RepairDirtyMigrationResponse
-	87,  // 168: workflow.plugin.external.iac.IaCProviderValidator.ValidatePlan:output_type -> workflow.plugin.external.iac.ValidatePlanResponse
-	89,  // 169: workflow.plugin.external.iac.IaCProviderDriftConfigDetector.DetectDriftConfig:output_type -> workflow.plugin.external.iac.DetectDriftConfigResponse
-	91,  // 170: workflow.plugin.external.iac.IaCProviderLogCapture.CaptureLogs:output_type -> workflow.plugin.external.iac.LogChunk
-	96,  // 171: workflow.plugin.external.iac.IaCProviderRunner.RunJob:output_type -> workflow.plugin.external.iac.JobHandle
-	97,  // 172: workflow.plugin.external.iac.IaCProviderRunner.JobStatus:output_type -> workflow.plugin.external.iac.JobStatusReply
-	91,  // 173: workflow.plugin.external.iac.IaCProviderRunner.JobLogs:output_type -> workflow.plugin.external.iac.LogChunk
-	147, // 174: workflow.plugin.external.iac.IaCProviderJobCanceler.CancelJob:output_type -> google.protobuf.Empty
-	24,  // 175: workflow.plugin.external.iac.IaCRequirementDiscovery.DiscoverRequirements:output_type -> workflow.plugin.external.iac.DiscoverRequirementsResponse
-	29,  // 176: workflow.plugin.external.iac.IaCProviderRequirementMapper.MapRequirements:output_type -> workflow.plugin.external.iac.MapRequirementsResponse
-	99,  // 177: workflow.plugin.external.iac.ResourceDriver.Create:output_type -> workflow.plugin.external.iac.ResourceCreateResponse
-	101, // 178: workflow.plugin.external.iac.ResourceDriver.Read:output_type -> workflow.plugin.external.iac.ResourceReadResponse
-	103, // 179: workflow.plugin.external.iac.ResourceDriver.Update:output_type -> workflow.plugin.external.iac.ResourceUpdateResponse
-	105, // 180: workflow.plugin.external.iac.ResourceDriver.Delete:output_type -> workflow.plugin.external.iac.ResourceDeleteResponse
-	107, // 181: workflow.plugin.external.iac.ResourceDriver.Diff:output_type -> workflow.plugin.external.iac.ResourceDiffResponse
-	109, // 182: workflow.plugin.external.iac.ResourceDriver.Scale:output_type -> workflow.plugin.external.iac.ResourceScaleResponse
-	111, // 183: workflow.plugin.external.iac.ResourceDriver.HealthCheck:output_type -> workflow.plugin.external.iac.ResourceHealthCheckResponse
-	113, // 184: workflow.plugin.external.iac.ResourceDriver.SensitiveKeys:output_type -> workflow.plugin.external.iac.SensitiveKeysResponse
-	115, // 185: workflow.plugin.external.iac.ResourceDriver.Troubleshoot:output_type -> workflow.plugin.external.iac.TroubleshootResponse
-	118, // 186: workflow.plugin.external.iac.IaCStateBackend.Configure:output_type -> workflow.plugin.external.iac.ConfigureResponse
-	120, // 187: workflow.plugin.external.iac.IaCStateBackend.GetState:output_type -> workflow.plugin.external.iac.GetStateResponse
-	122, // 188: workflow.plugin.external.iac.IaCStateBackend.SaveState:output_type -> workflow.plugin.external.iac.SaveStateResponse
-	124, // 189: workflow.plugin.external.iac.IaCStateBackend.ListStates:output_type -> workflow.plugin.external.iac.ListStatesResponse
-	126, // 190: workflow.plugin.external.iac.IaCStateBackend.DeleteState:output_type -> workflow.plugin.external.iac.DeleteStateResponse
-	128, // 191: workflow.plugin.external.iac.IaCStateBackend.Lock:output_type -> workflow.plugin.external.iac.LockResponse
-	130, // 192: workflow.plugin.external.iac.IaCStateBackend.Unlock:output_type -> workflow.plugin.external.iac.UnlockResponse
-	132, // 193: workflow.plugin.external.iac.IaCStateBackend.ListBackendNames:output_type -> workflow.plugin.external.iac.ListBackendNamesResponse
-	134, // 194: workflow.plugin.external.iac.ResourceSensitiveInputDeclarer.SensitiveInputPaths:output_type -> workflow.plugin.external.iac.ResourceSensitiveInputPathsResponse
-	147, // [147:195] is the sub-list for method output_type
-	99,  // [99:147] is the sub-list for method input_type
-	99,  // [99:99] is the sub-list for extension type_name
-	99,  // [99:99] is the sub-list for extension extendee
-	0,   // [0:99] is the sub-list for field type_name
+	11,  // 75: workflow.plugin.external.iac.ResourceCreateRequest.spec:type_name -> workflow.plugin.external.iac.ResourceSpec
+	17,  // 76: workflow.plugin.external.iac.ResourceCreateResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
+	12,  // 77: workflow.plugin.external.iac.ResourceReadRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	17,  // 78: workflow.plugin.external.iac.ResourceReadResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
+	12,  // 79: workflow.plugin.external.iac.ResourceUpdateRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	11,  // 80: workflow.plugin.external.iac.ResourceUpdateRequest.spec:type_name -> workflow.plugin.external.iac.ResourceSpec
+	16,  // 81: workflow.plugin.external.iac.ResourceUpdateRequest.prior_state:type_name -> workflow.plugin.external.iac.ResourceState
+	17,  // 82: workflow.plugin.external.iac.ResourceUpdateResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
+	12,  // 83: workflow.plugin.external.iac.ResourceDeleteRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	11,  // 84: workflow.plugin.external.iac.ResourceDiffRequest.desired:type_name -> workflow.plugin.external.iac.ResourceSpec
+	17,  // 85: workflow.plugin.external.iac.ResourceDiffRequest.current:type_name -> workflow.plugin.external.iac.ResourceOutput
+	20,  // 86: workflow.plugin.external.iac.ResourceDiffResponse.result:type_name -> workflow.plugin.external.iac.DiffResult
+	12,  // 87: workflow.plugin.external.iac.ResourceScaleRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	17,  // 88: workflow.plugin.external.iac.ResourceScaleResponse.output:type_name -> workflow.plugin.external.iac.ResourceOutput
+	12,  // 89: workflow.plugin.external.iac.ResourceHealthCheckRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	33,  // 90: workflow.plugin.external.iac.ResourceHealthCheckResponse.result:type_name -> workflow.plugin.external.iac.HealthResult
+	12,  // 91: workflow.plugin.external.iac.TroubleshootRequest.ref:type_name -> workflow.plugin.external.iac.ResourceRef
+	34,  // 92: workflow.plugin.external.iac.TroubleshootResponse.diagnostics:type_name -> workflow.plugin.external.iac.Diagnostic
+	117, // 93: workflow.plugin.external.iac.GetStateResponse.state:type_name -> workflow.plugin.external.iac.IaCState
+	117, // 94: workflow.plugin.external.iac.SaveStateRequest.state:type_name -> workflow.plugin.external.iac.IaCState
+	149, // 95: workflow.plugin.external.iac.ListStatesRequest.filter:type_name -> workflow.plugin.external.iac.ListStatesRequest.FilterEntry
+	117, // 96: workflow.plugin.external.iac.ListStatesResponse.states:type_name -> workflow.plugin.external.iac.IaCState
+	12,  // 97: workflow.plugin.external.iac.ExistingImageRolloutRequest.target:type_name -> workflow.plugin.external.iac.ResourceRef
+	136, // 98: workflow.plugin.external.iac.ExistingImageObservationRequest.rollout:type_name -> workflow.plugin.external.iac.ExistingImageRolloutRequest
+	10,  // 99: workflow.plugin.external.iac.ExistingImageRolloutResult.status:type_name -> workflow.plugin.external.iac.ExistingImageRolloutStatus
+	11,  // 100: workflow.plugin.external.iac.DetectDriftWithSpecsRequest.SpecsEntry.value:type_name -> workflow.plugin.external.iac.ResourceSpec
+	11,  // 101: workflow.plugin.external.iac.DetectDriftConfigRequest.SpecsEntry.value:type_name -> workflow.plugin.external.iac.ResourceSpec
+	43,  // 102: workflow.plugin.external.iac.IaCProviderRequired.Initialize:input_type -> workflow.plugin.external.iac.InitializeRequest
+	45,  // 103: workflow.plugin.external.iac.IaCProviderRequired.Name:input_type -> workflow.plugin.external.iac.NameRequest
+	47,  // 104: workflow.plugin.external.iac.IaCProviderRequired.Version:input_type -> workflow.plugin.external.iac.VersionRequest
+	49,  // 105: workflow.plugin.external.iac.IaCProviderRequired.Capabilities:input_type -> workflow.plugin.external.iac.CapabilitiesRequest
+	51,  // 106: workflow.plugin.external.iac.IaCProviderRequired.Plan:input_type -> workflow.plugin.external.iac.PlanRequest
+	53,  // 107: workflow.plugin.external.iac.IaCProviderRequired.Destroy:input_type -> workflow.plugin.external.iac.DestroyRequest
+	55,  // 108: workflow.plugin.external.iac.IaCProviderRequired.Status:input_type -> workflow.plugin.external.iac.StatusRequest
+	57,  // 109: workflow.plugin.external.iac.IaCProviderRequired.Import:input_type -> workflow.plugin.external.iac.ImportRequest
+	59,  // 110: workflow.plugin.external.iac.IaCProviderRequired.ResolveSizing:input_type -> workflow.plugin.external.iac.ResolveSizingRequest
+	61,  // 111: workflow.plugin.external.iac.IaCProviderRequired.BootstrapStateBackend:input_type -> workflow.plugin.external.iac.BootstrapStateBackendRequest
+	63,  // 112: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateAll:input_type -> workflow.plugin.external.iac.EnumerateAllRequest
+	65,  // 113: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateByTag:input_type -> workflow.plugin.external.iac.EnumerateByTagRequest
+	67,  // 114: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDrift:input_type -> workflow.plugin.external.iac.DetectDriftRequest
+	69,  // 115: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDriftWithSpecs:input_type -> workflow.plugin.external.iac.DetectDriftWithSpecsRequest
+	71,  // 116: workflow.plugin.external.iac.IaCProviderCredentialRevoker.RevokeProviderCredential:input_type -> workflow.plugin.external.iac.RevokeProviderCredentialRequest
+	73,  // 117: workflow.plugin.external.iac.IaCProviderRegionLister.ListRegions:input_type -> workflow.plugin.external.iac.ListRegionsRequest
+	76,  // 118: workflow.plugin.external.iac.IaCProviderOwnership.GetOwner:input_type -> workflow.plugin.external.iac.GetOwnerRequest
+	78,  // 119: workflow.plugin.external.iac.IaCProviderOwnership.SetOwner:input_type -> workflow.plugin.external.iac.SetOwnerRequest
+	80,  // 120: workflow.plugin.external.iac.IaCProviderOwnership.ListOwners:input_type -> workflow.plugin.external.iac.ListOwnersRequest
+	83,  // 121: workflow.plugin.external.iac.IaCProviderFinalizer.FinalizeApply:input_type -> workflow.plugin.external.iac.FinalizeApplyRequest
+	85,  // 122: workflow.plugin.external.iac.IaCProviderMigrationRepairer.RepairDirtyMigration:input_type -> workflow.plugin.external.iac.RepairDirtyMigrationRequest
+	87,  // 123: workflow.plugin.external.iac.IaCProviderValidator.ValidatePlan:input_type -> workflow.plugin.external.iac.ValidatePlanRequest
+	89,  // 124: workflow.plugin.external.iac.IaCProviderDriftConfigDetector.DetectDriftConfig:input_type -> workflow.plugin.external.iac.DetectDriftConfigRequest
+	91,  // 125: workflow.plugin.external.iac.IaCProviderLogCapture.CaptureLogs:input_type -> workflow.plugin.external.iac.CaptureLogsRequest
+	93,  // 126: workflow.plugin.external.iac.IaCProviderRunner.RunJob:input_type -> workflow.plugin.external.iac.JobSpec
+	97,  // 127: workflow.plugin.external.iac.IaCProviderRunner.JobStatus:input_type -> workflow.plugin.external.iac.JobHandle
+	97,  // 128: workflow.plugin.external.iac.IaCProviderRunner.JobLogs:input_type -> workflow.plugin.external.iac.JobHandle
+	97,  // 129: workflow.plugin.external.iac.IaCProviderJobCanceler.CancelJob:input_type -> workflow.plugin.external.iac.JobHandle
+	22,  // 130: workflow.plugin.external.iac.IaCRequirementDiscovery.DiscoverRequirements:input_type -> workflow.plugin.external.iac.DiscoverRequirementsRequest
+	26,  // 131: workflow.plugin.external.iac.IaCProviderRequirementMapper.MapRequirements:input_type -> workflow.plugin.external.iac.MapRequirementsRequest
+	99,  // 132: workflow.plugin.external.iac.ResourceDriver.Create:input_type -> workflow.plugin.external.iac.ResourceCreateRequest
+	101, // 133: workflow.plugin.external.iac.ResourceDriver.Read:input_type -> workflow.plugin.external.iac.ResourceReadRequest
+	103, // 134: workflow.plugin.external.iac.ResourceDriver.Update:input_type -> workflow.plugin.external.iac.ResourceUpdateRequest
+	105, // 135: workflow.plugin.external.iac.ResourceDriver.Delete:input_type -> workflow.plugin.external.iac.ResourceDeleteRequest
+	107, // 136: workflow.plugin.external.iac.ResourceDriver.Diff:input_type -> workflow.plugin.external.iac.ResourceDiffRequest
+	109, // 137: workflow.plugin.external.iac.ResourceDriver.Scale:input_type -> workflow.plugin.external.iac.ResourceScaleRequest
+	111, // 138: workflow.plugin.external.iac.ResourceDriver.HealthCheck:input_type -> workflow.plugin.external.iac.ResourceHealthCheckRequest
+	113, // 139: workflow.plugin.external.iac.ResourceDriver.SensitiveKeys:input_type -> workflow.plugin.external.iac.SensitiveKeysRequest
+	115, // 140: workflow.plugin.external.iac.ResourceDriver.Troubleshoot:input_type -> workflow.plugin.external.iac.TroubleshootRequest
+	118, // 141: workflow.plugin.external.iac.IaCStateBackend.Configure:input_type -> workflow.plugin.external.iac.ConfigureRequest
+	120, // 142: workflow.plugin.external.iac.IaCStateBackend.GetState:input_type -> workflow.plugin.external.iac.GetStateRequest
+	122, // 143: workflow.plugin.external.iac.IaCStateBackend.SaveState:input_type -> workflow.plugin.external.iac.SaveStateRequest
+	124, // 144: workflow.plugin.external.iac.IaCStateBackend.ListStates:input_type -> workflow.plugin.external.iac.ListStatesRequest
+	126, // 145: workflow.plugin.external.iac.IaCStateBackend.DeleteState:input_type -> workflow.plugin.external.iac.DeleteStateRequest
+	128, // 146: workflow.plugin.external.iac.IaCStateBackend.Lock:input_type -> workflow.plugin.external.iac.LockRequest
+	130, // 147: workflow.plugin.external.iac.IaCStateBackend.Unlock:input_type -> workflow.plugin.external.iac.UnlockRequest
+	132, // 148: workflow.plugin.external.iac.IaCStateBackend.ListBackendNames:input_type -> workflow.plugin.external.iac.ListBackendNamesRequest
+	134, // 149: workflow.plugin.external.iac.ResourceSensitiveInputDeclarer.SensitiveInputPaths:input_type -> workflow.plugin.external.iac.ResourceSensitiveInputPathsRequest
+	136, // 150: workflow.plugin.external.iac.IaCProviderImageRollouter.UpdateExistingImage:input_type -> workflow.plugin.external.iac.ExistingImageRolloutRequest
+	137, // 151: workflow.plugin.external.iac.IaCProviderImageRollouter.ObserveExistingImage:input_type -> workflow.plugin.external.iac.ExistingImageObservationRequest
+	44,  // 152: workflow.plugin.external.iac.IaCProviderRequired.Initialize:output_type -> workflow.plugin.external.iac.InitializeResponse
+	46,  // 153: workflow.plugin.external.iac.IaCProviderRequired.Name:output_type -> workflow.plugin.external.iac.NameResponse
+	48,  // 154: workflow.plugin.external.iac.IaCProviderRequired.Version:output_type -> workflow.plugin.external.iac.VersionResponse
+	50,  // 155: workflow.plugin.external.iac.IaCProviderRequired.Capabilities:output_type -> workflow.plugin.external.iac.CapabilitiesResponse
+	52,  // 156: workflow.plugin.external.iac.IaCProviderRequired.Plan:output_type -> workflow.plugin.external.iac.PlanResponse
+	54,  // 157: workflow.plugin.external.iac.IaCProviderRequired.Destroy:output_type -> workflow.plugin.external.iac.DestroyResponse
+	56,  // 158: workflow.plugin.external.iac.IaCProviderRequired.Status:output_type -> workflow.plugin.external.iac.StatusResponse
+	58,  // 159: workflow.plugin.external.iac.IaCProviderRequired.Import:output_type -> workflow.plugin.external.iac.ImportResponse
+	60,  // 160: workflow.plugin.external.iac.IaCProviderRequired.ResolveSizing:output_type -> workflow.plugin.external.iac.ResolveSizingResponse
+	62,  // 161: workflow.plugin.external.iac.IaCProviderRequired.BootstrapStateBackend:output_type -> workflow.plugin.external.iac.BootstrapStateBackendResponse
+	64,  // 162: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateAll:output_type -> workflow.plugin.external.iac.EnumerateAllResponse
+	66,  // 163: workflow.plugin.external.iac.IaCProviderEnumerator.EnumerateByTag:output_type -> workflow.plugin.external.iac.EnumerateByTagResponse
+	68,  // 164: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDrift:output_type -> workflow.plugin.external.iac.DetectDriftResponse
+	70,  // 165: workflow.plugin.external.iac.IaCProviderDriftDetector.DetectDriftWithSpecs:output_type -> workflow.plugin.external.iac.DetectDriftWithSpecsResponse
+	72,  // 166: workflow.plugin.external.iac.IaCProviderCredentialRevoker.RevokeProviderCredential:output_type -> workflow.plugin.external.iac.RevokeProviderCredentialResponse
+	75,  // 167: workflow.plugin.external.iac.IaCProviderRegionLister.ListRegions:output_type -> workflow.plugin.external.iac.ListRegionsResponse
+	77,  // 168: workflow.plugin.external.iac.IaCProviderOwnership.GetOwner:output_type -> workflow.plugin.external.iac.GetOwnerResponse
+	79,  // 169: workflow.plugin.external.iac.IaCProviderOwnership.SetOwner:output_type -> workflow.plugin.external.iac.SetOwnerResponse
+	82,  // 170: workflow.plugin.external.iac.IaCProviderOwnership.ListOwners:output_type -> workflow.plugin.external.iac.ListOwnersResponse
+	84,  // 171: workflow.plugin.external.iac.IaCProviderFinalizer.FinalizeApply:output_type -> workflow.plugin.external.iac.FinalizeApplyResponse
+	86,  // 172: workflow.plugin.external.iac.IaCProviderMigrationRepairer.RepairDirtyMigration:output_type -> workflow.plugin.external.iac.RepairDirtyMigrationResponse
+	88,  // 173: workflow.plugin.external.iac.IaCProviderValidator.ValidatePlan:output_type -> workflow.plugin.external.iac.ValidatePlanResponse
+	90,  // 174: workflow.plugin.external.iac.IaCProviderDriftConfigDetector.DetectDriftConfig:output_type -> workflow.plugin.external.iac.DetectDriftConfigResponse
+	92,  // 175: workflow.plugin.external.iac.IaCProviderLogCapture.CaptureLogs:output_type -> workflow.plugin.external.iac.LogChunk
+	97,  // 176: workflow.plugin.external.iac.IaCProviderRunner.RunJob:output_type -> workflow.plugin.external.iac.JobHandle
+	98,  // 177: workflow.plugin.external.iac.IaCProviderRunner.JobStatus:output_type -> workflow.plugin.external.iac.JobStatusReply
+	92,  // 178: workflow.plugin.external.iac.IaCProviderRunner.JobLogs:output_type -> workflow.plugin.external.iac.LogChunk
+	151, // 179: workflow.plugin.external.iac.IaCProviderJobCanceler.CancelJob:output_type -> google.protobuf.Empty
+	25,  // 180: workflow.plugin.external.iac.IaCRequirementDiscovery.DiscoverRequirements:output_type -> workflow.plugin.external.iac.DiscoverRequirementsResponse
+	30,  // 181: workflow.plugin.external.iac.IaCProviderRequirementMapper.MapRequirements:output_type -> workflow.plugin.external.iac.MapRequirementsResponse
+	100, // 182: workflow.plugin.external.iac.ResourceDriver.Create:output_type -> workflow.plugin.external.iac.ResourceCreateResponse
+	102, // 183: workflow.plugin.external.iac.ResourceDriver.Read:output_type -> workflow.plugin.external.iac.ResourceReadResponse
+	104, // 184: workflow.plugin.external.iac.ResourceDriver.Update:output_type -> workflow.plugin.external.iac.ResourceUpdateResponse
+	106, // 185: workflow.plugin.external.iac.ResourceDriver.Delete:output_type -> workflow.plugin.external.iac.ResourceDeleteResponse
+	108, // 186: workflow.plugin.external.iac.ResourceDriver.Diff:output_type -> workflow.plugin.external.iac.ResourceDiffResponse
+	110, // 187: workflow.plugin.external.iac.ResourceDriver.Scale:output_type -> workflow.plugin.external.iac.ResourceScaleResponse
+	112, // 188: workflow.plugin.external.iac.ResourceDriver.HealthCheck:output_type -> workflow.plugin.external.iac.ResourceHealthCheckResponse
+	114, // 189: workflow.plugin.external.iac.ResourceDriver.SensitiveKeys:output_type -> workflow.plugin.external.iac.SensitiveKeysResponse
+	116, // 190: workflow.plugin.external.iac.ResourceDriver.Troubleshoot:output_type -> workflow.plugin.external.iac.TroubleshootResponse
+	119, // 191: workflow.plugin.external.iac.IaCStateBackend.Configure:output_type -> workflow.plugin.external.iac.ConfigureResponse
+	121, // 192: workflow.plugin.external.iac.IaCStateBackend.GetState:output_type -> workflow.plugin.external.iac.GetStateResponse
+	123, // 193: workflow.plugin.external.iac.IaCStateBackend.SaveState:output_type -> workflow.plugin.external.iac.SaveStateResponse
+	125, // 194: workflow.plugin.external.iac.IaCStateBackend.ListStates:output_type -> workflow.plugin.external.iac.ListStatesResponse
+	127, // 195: workflow.plugin.external.iac.IaCStateBackend.DeleteState:output_type -> workflow.plugin.external.iac.DeleteStateResponse
+	129, // 196: workflow.plugin.external.iac.IaCStateBackend.Lock:output_type -> workflow.plugin.external.iac.LockResponse
+	131, // 197: workflow.plugin.external.iac.IaCStateBackend.Unlock:output_type -> workflow.plugin.external.iac.UnlockResponse
+	133, // 198: workflow.plugin.external.iac.IaCStateBackend.ListBackendNames:output_type -> workflow.plugin.external.iac.ListBackendNamesResponse
+	135, // 199: workflow.plugin.external.iac.ResourceSensitiveInputDeclarer.SensitiveInputPaths:output_type -> workflow.plugin.external.iac.ResourceSensitiveInputPathsResponse
+	138, // 200: workflow.plugin.external.iac.IaCProviderImageRollouter.UpdateExistingImage:output_type -> workflow.plugin.external.iac.ExistingImageRolloutResult
+	138, // 201: workflow.plugin.external.iac.IaCProviderImageRollouter.ObserveExistingImage:output_type -> workflow.plugin.external.iac.ExistingImageRolloutResult
+	152, // [152:202] is the sub-list for method output_type
+	102, // [102:152] is the sub-list for method input_type
+	102, // [102:102] is the sub-list for extension type_name
+	102, // [102:102] is the sub-list for extension extendee
+	0,   // [0:102] is the sub-list for field type_name
 }
 
 func init() { file_iac_proto_init() }
@@ -8731,10 +9059,10 @@ func file_iac_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_iac_proto_rawDesc), len(file_iac_proto_rawDesc)),
-			NumEnums:      10,
-			NumMessages:   136,
+			NumEnums:      11,
+			NumMessages:   139,
 			NumExtensions: 0,
-			NumServices:   18,
+			NumServices:   19,
 		},
 		GoTypes:           file_iac_proto_goTypes,
 		DependencyIndexes: file_iac_proto_depIdxs,

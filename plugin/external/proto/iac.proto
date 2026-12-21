@@ -1056,3 +1056,40 @@ message ResourceSensitiveInputPathsRequest {
 message ResourceSensitiveInputPathsResponse {
   repeated string paths = 1;
 }
+
+// Existing-image rollout is a distinct optional capability, not generic
+// resource Update/Create. Observation is read-only even after lost responses.
+service IaCProviderImageRollouter {
+  rpc UpdateExistingImage(ExistingImageRolloutRequest) returns (ExistingImageRolloutResult);
+  rpc ObserveExistingImage(ExistingImageObservationRequest) returns (ExistingImageRolloutResult);
+}
+
+enum ExistingImageRolloutStatus {
+  EXISTING_IMAGE_ROLLOUT_STATUS_UNSPECIFIED = 0;
+  EXISTING_IMAGE_ROLLOUT_STATUS_HELD = 1;
+  EXISTING_IMAGE_ROLLOUT_STATUS_UNCHANGED = 2;
+  EXISTING_IMAGE_ROLLOUT_STATUS_SUBMITTED = 3;
+  EXISTING_IMAGE_ROLLOUT_STATUS_CONFIRMED = 4;
+  EXISTING_IMAGE_ROLLOUT_STATUS_UNCERTAIN = 5;
+}
+message ExistingImageRolloutRequest {
+  ResourceRef target = 1;
+  string expected_active_deployment_id = 2;
+  string component_kind = 3;
+  string component_name = 4;
+  string repository = 5;
+  string expected_tag = 6;
+  string expected_digest = 7;
+  string expected_active_digest = 8;
+  string new_digest = 9;
+}
+message ExistingImageObservationRequest {
+  ExistingImageRolloutRequest rollout = 1;
+  string deployment_id = 2;
+}
+message ExistingImageRolloutResult {
+  ExistingImageRolloutStatus status = 1;
+  string previous_deployment_id = 2;
+  string deployment_id = 3;
+  string image_digest = 4;
+}

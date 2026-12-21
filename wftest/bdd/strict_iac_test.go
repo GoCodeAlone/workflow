@@ -61,6 +61,7 @@ func TestAssertProviderCapabilitiesMatchRegistration_ManuallyRegisteredMissingOp
 		"IaCProviderDriftDetector",
 		"IaCProviderCredentialRevoker",
 		"IaCProviderMigrationRepairer",
+		"IaCProviderImageRollouter",
 		"IaCProviderValidator",
 		"IaCProviderDriftConfigDetector",
 		"ResourceDriver",
@@ -151,6 +152,7 @@ type allCapabilitiesStub struct {
 	pb.UnimplementedIaCProviderDriftDetectorServer
 	pb.UnimplementedIaCProviderCredentialRevokerServer
 	pb.UnimplementedIaCProviderMigrationRepairerServer
+	pb.UnimplementedIaCProviderImageRollouterServer
 	pb.UnimplementedIaCProviderValidatorServer
 	pb.UnimplementedIaCProviderDriftConfigDetectorServer
 	pb.UnimplementedResourceDriverServer

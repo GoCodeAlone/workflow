@@ -58,6 +58,10 @@ var iacServiceChecks = []iacServiceCheck{
 		_, ok := p.(pb.IaCProviderMigrationRepairerServer)
 		return ok
 	}},
+	{"workflow.plugin.external.iac.IaCProviderImageRollouter", func(p any) bool {
+		_, ok := p.(pb.IaCProviderImageRollouterServer)
+		return ok
+	}},
 	{"workflow.plugin.external.iac.IaCProviderValidator", func(p any) bool {
 		_, ok := p.(pb.IaCProviderValidatorServer)
 		return ok

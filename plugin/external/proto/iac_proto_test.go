@@ -74,6 +74,7 @@ func TestOptionalServicesHaveDistinctInterfaces(t *testing.T) {
 		pb.IaCProviderRegionListerServer
 		pb.IaCProviderOwnershipServer
 		pb.IaCProviderMigrationRepairerServer
+		pb.IaCProviderImageRollouterServer
 		pb.IaCProviderValidatorServer
 		pb.IaCProviderDriftConfigDetectorServer
 		pb.IaCProviderLogCaptureServer
@@ -90,6 +91,7 @@ type allOptionalStub struct {
 	pb.UnimplementedIaCProviderRegionListerServer
 	pb.UnimplementedIaCProviderOwnershipServer
 	pb.UnimplementedIaCProviderMigrationRepairerServer
+	pb.UnimplementedIaCProviderImageRollouterServer
 	pb.UnimplementedIaCProviderValidatorServer
 	pb.UnimplementedIaCProviderDriftConfigDetectorServer
 	pb.UnimplementedIaCProviderLogCaptureServer
