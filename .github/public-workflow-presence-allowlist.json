@@ -112,12 +112,6 @@
     "presence": "present"
   },
   {
-    "path": ".github/workflows/release.yml",
-    "contextSHA256": "940c30de897ea0e6c6825a096aa2bd644b7f0747f2ebc25d5f1b938df0880ca1",
-    "state": "active",
-    "presence": "present"
-  },
-  {
     "path": ".github/workflows/ci.yml",
     "contextSHA256": "9667d3c1adff2f284e5223128621a67cc785754ce822040128a594bfac690cdf",
     "state": "active",
@@ -128,5 +122,22 @@
     "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
     "state": "staged",
     "presence": "present"
+  },
+  {
+    "path": ".github/workflows/release.yml",
+    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "state": "active",
+    "presence": "present"
+  },
+  {
+    "path": ".github/workflows/release.yml",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
+    "state": "staged",
+    "presence": "present"
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "state": "active",
+    "presence": "absent"
   }
 ]

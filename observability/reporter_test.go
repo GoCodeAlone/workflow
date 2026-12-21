@@ -164,14 +164,14 @@ func TestReporter_BufferAndFlush(t *testing.T) {
 func TestReporter_StopFlushesRemaining(t *testing.T) {
 	t.Parallel()
 
-	var mu sync.Mutex
-	received := false
+	received := make(chan struct{}, 1)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/admin/ingest/executions" {
-			mu.Lock()
-			received = true
-			mu.Unlock()
+			select {
+			case received <- struct{}{}:
+			default:
+			}
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -189,15 +189,14 @@ func TestReporter_StopFlushesRemaining(t *testing.T) {
 	reporter.ReportExecution(ExecutionReport{ID: "exec-final", Status: "completed"})
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	reporter.Start(ctx)
 	cancel() // triggers final flush
 
-	time.Sleep(200 * time.Millisecond)
-
-	mu.Lock()
-	defer mu.Unlock()
-	if !received {
-		t.Error("expected final flush on Stop to send buffered data")
+	select {
+	case <-received:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for final flush to send buffered data")
 	}
 }
 
