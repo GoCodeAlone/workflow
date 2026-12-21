@@ -301,6 +301,24 @@ grep_workflow_files_at() {
 grep_workflow_files() {
   grep_workflow_files_at "${repo_root}" "$@"
 }
+# The trusted analyzer above validates the reviewed canary's exact context,
+# private-key leaf, and absence of duplicate secret references. This additional
+# textual screen accepts only its single exact path/line, never other matches.
+grep_unreviewed_workflow_authority() {
+  local matches status=0
+  matches="$(grep_workflow_files -EH -- "$1")" || status=$?
+  if [[ "${status}" -gt 1 ]]; then
+    exit "${status}"
+  fi
+  if [[ "${status}" -eq 1 && -z "${matches}" ]]; then
+    return 1
+  fi
+  if [[ "${status}" -eq 0 && "${matches}" == './release-tag-canary.yml:          private-key: ${{ secrets.WORKFLOW_RELEASE_APP_PRIVATE_KEY }}' ]]; then
+    return 1
+  fi
+  printf '%s\n' "${matches}"
+  return 0
+}
 workflow_match_count_at() {
   local workflow_repo_root="$1"
   local pattern="$2"
@@ -416,7 +434,7 @@ grep -Fq -- '.type == "deletion"' "${protection_verifier}"
 grep -Fq -- '.actor_type == "OrganizationAdmin"' "${protection_verifier}"
 grep -Fq -- 'git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main' "${repo_root}/.github/workflows/release.yml"
 grep -Fq -- 'git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main' "${repo_root}/.github/workflows/release.yml"
-if grep_workflow_files -EnH -- \
+if grep_unreviewed_workflow_authority \
   'repo_dispatch_token|notify-workflow-registry|peter-evans/repository-dispatch|secrets\.|secrets\[' \
   || grep_files_fail_closed "public workflow allowlists" -EnH -- \
     'repo_dispatch_token|notify-workflow-registry|peter-evans/repository-dispatch' \
@@ -2657,7 +2675,7 @@ assert_go_test_target_mutations_rejected() {
   done
 }
 
-if grep_workflow_files -EnH -- \
+if grep_unreviewed_workflow_authority \
   'secrets\.|RELEASES_TOKEN|GOPRIVATE|x-access-token|repo_dispatch_token|repository-dispatch'; then
   echo "pull_request-capable workflow retains repository-secret authority" >&2
   exit 1
