@@ -83,7 +83,46 @@ jobs:
 
     - name: Run tests
       run: |
-        go test -v -race -coverprofile=coverage.out ./... -timeout=15m
+        # Keep the full CLI package out of competition with other package tests.
+        # Use the same race build context as the test commands for the inventory.
+        all_packages=$(go list -race ./...)
+        cli_package=$(go list -race ./cmd/wfctl)
+        mapfile -t packages <<< "$all_packages"
+        other_packages=()
+        cli_count=0
+        for package in "${packages[@]}"; do
+          if [[ "$package" == "$cli_package" ]]; then
+            cli_count=$((cli_count + 1))
+          else
+            other_packages+=("$package")
+          fi
+        done
+        if [[ "$cli_count" -ne 1 || "${#other_packages[@]}" -eq 0 ]]; then
+          echo "Incomplete test package partition" >&2
+          exit 1
+        fi
+
+        # Run both partitions even if one fails; any test failure fails the job.
+        test_status=0
+        go test -v -race -coverprofile=coverage-cli.out "$cli_package" -timeout=15m || test_status=$?
+        go test -v -race -coverprofile=coverage-other.out "${other_packages[@]}" -timeout=15m || test_status=$?
+
+        # The packages are disjoint, so retain every coverage record once.
+        test -s coverage-cli.out
+        test -s coverage-other.out
+        awk '
+          FNR == 1 {
+            if ($0 != "mode: atomic") {
+              print "Unexpected coverage mode" > "/dev/stderr"
+              exit 1
+            }
+            if (NR == 1) print
+            next
+          }
+          { print }
+        ' coverage-cli.out coverage-other.out > coverage.out.tmp
+        mv coverage.out.tmp coverage.out
+        exit "$test_status"
 
     - name: Upload coverage reports
       uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5.5.4
