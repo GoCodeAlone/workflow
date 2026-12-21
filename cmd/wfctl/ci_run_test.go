@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/GoCodeAlone/workflow/config"
+	"github.com/GoCodeAlone/workflow/interfaces"
 )
 
 func TestRunBuildPhase_NilConfig(t *testing.T) {
@@ -111,6 +114,90 @@ ci:
 
 	if err := runCIRun([]string{"--config", cfgPath, "--phase", "deploy", "--env", "staging"}); err != nil {
 		t.Fatalf("deploy without migrations should still run: %v", err)
+	}
+}
+
+func TestRunCIRunPreDeployFailClosed(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "app.yaml")
+	if err := os.WriteFile(cfgPath, []byte(`
+version: 1
+modules:
+  - name: fake-provider
+    type: iac.provider
+    config:
+      provider: fake-cloud
+      credentials: env
+  - name: my-app
+    type: infra.container_service
+    config:
+      provider: fake-provider
+      image: synthetic:exact
+ci:
+  deploy:
+    environments:
+      staging:
+        provider: fake-cloud
+        strategy: rolling
+        preDeploy:
+          - prepare
+          - migrate
+          - verify
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"success", "failure", "cancelled", "dry-run"} {
+		t.Run(mode, func(t *testing.T) {
+			oldCommand := newCommandContext
+			oldResolver := resolveIaCProvider
+			t.Cleanup(func() { newCommandContext = oldCommand; resolveIaCProvider = oldResolver })
+			steps := []string{}
+			driver := &fakeResourceDriver{readOut: &interfaces.ResourceOutput{ProviderID: "synthetic-id"}, updateOut: &interfaces.ResourceOutput{ProviderID: "synthetic-id"}}
+			resolved := 0
+			resolveIaCProvider = func(context.Context, string, map[string]any) (interfaces.IaCProvider, io.Closer, error) {
+				resolved++
+				return &fakeIaCProvider{name: "fake-cloud", drivers: map[string]interfaces.ResourceDriver{"infra.container_service": driver}}, nil, nil
+			}
+			newCommandContext = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+				if name != "wfctl" || len(args) != 4 || strings.Join(args[:3], " ") != "infra apply --step" {
+					t.Fatalf("unexpected pre-deploy invocation: %s %v", name, args)
+				}
+				steps = append(steps, args[3])
+				if args[3] == "migrate" {
+					switch mode {
+					case "failure":
+						return exec.CommandContext(ctx, exe, "-test.unrecognized-flag")
+					case "cancelled":
+						canceled, cancel := context.WithCancel(ctx)
+						cancel()
+						return exec.CommandContext(canceled, exe, "-test.run=^$")
+					}
+				}
+				return exec.CommandContext(ctx, exe, "-test.run=^$")
+			}
+			args := []string{"--config", cfgPath, "--phase", "deploy", "--env", "staging"}
+			if mode == "dry-run" {
+				args = append(args, "--dry-run")
+			}
+			err := runCIRun(args)
+			switch mode {
+			case "success":
+				if err != nil || strings.Join(steps, ",") != "prepare,migrate,verify" || resolved != 1 || !driver.updateCalled {
+					t.Fatalf("successful deploy failed: steps=%v provider=%d updated=%t err=%v", steps, resolved, driver.updateCalled, err)
+				}
+			case "dry-run":
+				if err != nil || len(steps) != 0 || resolved != 0 || driver.updateCalled {
+					t.Fatalf("dry-run executed a step or provider: steps=%v provider=%d updated=%t err=%v", steps, resolved, driver.updateCalled, err)
+				}
+			default:
+				if err == nil || !strings.Contains(err.Error(), "pre-deploy") || !strings.Contains(err.Error(), "migrate") || strings.Join(steps, ",") != "prepare,migrate" || resolved != 0 || driver.readCalled || driver.updateCalled || driver.createCalled {
+					t.Fatalf("failed pre-deploy did not stop rollout: steps=%v provider=%d updated=%t err=%v", steps, resolved, driver.updateCalled, err)
+				}
+			}
+		})
 	}
 }
 
