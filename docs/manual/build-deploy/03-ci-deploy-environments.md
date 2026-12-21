@@ -13,8 +13,6 @@ ci:
       staging:
         provider: do-app-platform
         requireApproval: false
-        preDeploy:
-          - wfctl ci run --phase migrate --env staging
         healthCheck:
           path: /healthz
           timeout: 30s
@@ -35,8 +33,17 @@ ci:
 | `region` | string | — | Cloud region |
 | `strategy` | string | — | Rollout strategy: `rolling`, `blue-green`, `canary` |
 | `requireApproval` | bool | false | Require manual approval before deploy (GitHub environment protection) |
-| `preDeploy` | string[] | — | Commands run before the deploy step |
+| `preDeploy` | string[] | — | Pre-deploy steps; a failure or cancellation stops deployment |
 | `healthCheck` | HealthCheck | — | Endpoint to poll after deploy |
+
+**Pre-deploy execution:** `wfctl ci run --phase deploy` stops before loading the
+deployment provider if a configured pre-deploy step fails or is canceled.
+`--dry-run` lists these steps without running them. The existing runtime calls
+`wfctl infra apply --step <entry>`, which does not currently have a supported
+`--step` flag; do not rely on this field to apply database migrations. Use
+`wfctl migrations validate`, `wfctl migrations up`, and the CI migration guard
+for configured migrations. Execution of arbitrary shell commands is not
+introduced by the pre-deploy failure-handling correction.
 
 ---
 
