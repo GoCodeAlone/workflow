@@ -924,7 +924,7 @@
     "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
     "nodeSHA256": "75462be7b5953898b13632d37a0c61786861be0288a0a1d1513b424c198d34d3",
     "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact canary-only reviewed action; no version-tag authority."
   },
   {
@@ -932,7 +932,7 @@
     "uses": "actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c",
     "nodeSHA256": "8dbe2626bb8f3b0afa9b7ede00eb1f0c4bc487e980d44d37c0623e4d420a10e4",
     "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact canary-only reviewed action; no version-tag authority."
   },
   {
@@ -940,7 +940,7 @@
     "uses": "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349",
     "nodeSHA256": "f2f82743b0b81bda68cc8d04ce54ca6221fe42d29e458661d068bc33eac53ce2",
     "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact canary-only reviewed action; no version-tag authority."
   }
 ]
