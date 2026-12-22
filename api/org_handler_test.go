@@ -156,15 +156,20 @@ func TestOrgHandler_Get_Success(t *testing.T) {
 }
 
 func TestOrgHandler_Update_Success(t *testing.T) {
-	h, companies, _ := newTestOrgHandler()
+	h, companies, memberships := newTestOrgHandler()
+	user := &store.User{ID: uuid.New(), Active: true}
+	parentID := uuid.New()
+	companies.companies[parentID] = &store.Company{ID: parentID}
+	_ = memberships.Create(context.Background(), &store.Membership{ID: uuid.New(), UserID: user.ID, CompanyID: parentID, Role: store.RoleAdmin})
 	orgID := uuid.New()
-	companies.companies[orgID] = &store.Company{ID: orgID, Name: "Old Org", Slug: "old-org"}
+	companies.companies[orgID] = &store.Company{ID: orgID, OwnerID: parentID, Name: "Old Org", Slug: "old-org"}
 
 	newName := "New Org"
 	body := makeJSON(map[string]*string{"name": &newName})
 	req := httptest.NewRequest("PUT", "/api/v1/organizations/"+orgID.String(), body)
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", orgID.String())
+	req = req.WithContext(SetUserContext(req.Context(), user))
 	w := httptest.NewRecorder()
 	h.Update(w, req)
 
@@ -174,12 +179,17 @@ func TestOrgHandler_Update_Success(t *testing.T) {
 }
 
 func TestOrgHandler_Delete_Success(t *testing.T) {
-	h, companies, _ := newTestOrgHandler()
+	h, companies, memberships := newTestOrgHandler()
+	user := &store.User{ID: uuid.New(), Active: true}
+	parentID := uuid.New()
+	companies.companies[parentID] = &store.Company{ID: parentID}
+	_ = memberships.Create(context.Background(), &store.Membership{ID: uuid.New(), UserID: user.ID, CompanyID: parentID, Role: store.RoleOwner})
 	orgID := uuid.New()
-	companies.companies[orgID] = &store.Company{ID: orgID, Name: "Delete Me"}
+	companies.companies[orgID] = &store.Company{ID: orgID, OwnerID: parentID, Name: "Delete Me"}
 
 	req := httptest.NewRequest("DELETE", "/api/v1/organizations/"+orgID.String(), nil)
 	req.SetPathValue("id", orgID.String())
+	req = req.WithContext(SetUserContext(req.Context(), user))
 	w := httptest.NewRecorder()
 	h.Delete(w, req)
 
