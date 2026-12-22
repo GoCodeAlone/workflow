@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -122,6 +123,65 @@ func TestV1ExportRequiresDedicatedContainedWorkspace(t *testing.T) {
 			}
 			if name == "empty workspace" && len(files) != 2 {
 				t.Fatal("workflow-only export included workspace files")
+			}
+		})
+	}
+}
+
+func TestV1ExportRejectsInvalidStoredWorkspaceAndUnsafeAssets(t *testing.T) {
+	const validYAML = "name: synthetic-export\nmodules: []\nworkflows: {}\ntriggers: {}\n"
+	const marker = "synthetic-outside-workspace"
+	for _, name := range []string{"outside data root", "missing data root", "directory disappeared", "workspace is regular file", "trailing-dot alias", "unsafe configured asset"} {
+		t.Run(name, func(t *testing.T) {
+			handler, store, secret := setupTestHandler(t)
+			base := t.TempDir()
+			workspace := filepath.Join(base, "dedicated")
+			yaml := validYAML
+			if err := os.Mkdir(workspace, 0700); err != nil {
+				t.Fatal(err)
+			}
+			switch name {
+			case "outside data root":
+				workspace = t.TempDir()
+				if err := os.WriteFile(filepath.Join(workspace, "components"), []byte(marker), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "missing data root":
+				base = filepath.Join(base, "missing")
+				workspace = filepath.Join(base, "workspace")
+			case "directory disappeared":
+				if err := os.Remove(workspace); err != nil {
+					t.Fatal(err)
+				}
+			case "workspace is regular file":
+				workspace = filepath.Join(base, "regular")
+				if err := os.WriteFile(workspace, []byte(marker), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "trailing-dot alias":
+				workspace += "."
+			case "unsafe configured asset":
+				yaml = "name: synthetic-export\nmodules:\n  - name: static\n    type: static.fileserver\n    config:\n      root: ../" + marker + "\nworkflows: {}\ntriggers: {}\n"
+			}
+			handler.SetDataDir(base)
+			wf, err := store.CreateWorkflow("00000000-0000-0000-0000-000000000002", "workflow", "workflow", "", yaml, "synthetic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetWorkspaceDir(wf.ID, workspace); err != nil {
+				t.Fatal(err)
+			}
+			token := generateTestToken(secret, "1", "synthetic@local.test", "editor")
+			res := doRequest(handler, "GET", "/api/v1/workflows/"+wf.ID+"/export", "", token)
+			want := http.StatusForbidden
+			if name == "unsafe configured asset" {
+				want = http.StatusInternalServerError
+			}
+			if res.Code != want {
+				t.Fatalf("status=%d want=%d", res.Code, want)
+			}
+			if res.Header().Get("Content-Disposition") != "" || strings.Contains(res.Body.String(), workspace) || strings.Contains(res.Body.String(), marker) {
+				t.Fatal("rejected export revealed attachment or filesystem details")
 			}
 		})
 	}

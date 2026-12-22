@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -248,5 +249,74 @@ func TestExportRejectsCaseFoldPathCollisionsAndWindowsAliases(t *testing.T) {
 				t.Error("unsafe archive name or case-fold collision accepted")
 			}
 		})
+	}
+}
+
+func TestExportRejectsInvalidWorkspaceAndOversizedYAML(t *testing.T) {
+	for _, tc := range []struct{ name, yaml, workspace, want string }{
+		{"missing workspace", exportWithRef("."), filepath.Join(t.TempDir(), "missing"), "open bundle workspace"},
+		{"oversized workflow", strings.Repeat("x", MaxFileSize+1), "", "workflow YAML exceeds bundle file size limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := Export(tc.yaml, tc.workspace, &out)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || out.Len() != 0 {
+				t.Fatalf("invalid export: err=%v archive bytes=%d", err, out.Len())
+			}
+		})
+	}
+}
+
+func TestExportRejectsUnsafeNamesDiscoveredDuringWalk(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "components"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "components", "unsafe."), []byte("synthetic"), 0600); err != nil {
+		t.Skipf("trailing dot fixture unavailable: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "components", "unsafe")); err == nil {
+		t.Skip("filesystem normalized trailing dot")
+	}
+	var out bytes.Buffer
+	err := Export(exportWithRef("missing"), root, &out)
+	if err == nil || !strings.Contains(err.Error(), "invalid bundle archive name") || out.Len() != 0 {
+		t.Fatalf("unsafe discovered name accepted: err=%v archive bytes=%d", err, out.Len())
+	}
+}
+
+func TestReadBundleFileRejectsDisappearedOrInvalidMaterialization(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "regular"), []byte("four"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "directory"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, tc := range []struct {
+		name, path string
+		remaining  int
+		want       string
+	}{
+		{"invalid directory", "regular/file", MaxFileSize, "invalid bundle directory"},
+		{"removed leaf", "missing", MaxFileSize, ""},
+		{"leaf no longer regular", "directory", MaxFileSize, "non-regular file"},
+		{"remaining budget", "regular", 3, "bundle exceeds size limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := readBundleFile(root, tc.path, tc.remaining)
+			if err == nil || (tc.want != "" && !strings.Contains(err.Error(), tc.want)) || len(data) != 0 {
+				t.Fatalf("invalid materialization accepted: err=%v bytes=%d", err, len(data))
+			}
+		})
+	}
+	data, err := readBundleFile(root, "regular", 4)
+	if err != nil || string(data) != "four" {
+		t.Fatalf("exact remaining budget failed: %v", err)
 	}
 }
