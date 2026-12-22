@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -188,6 +189,92 @@ func TestHierarchyReadsRequireScopedViewerViaRouter(t *testing.T) {
 				}
 				if want == http.StatusOK && tc.containsMarker && !strings.Contains(rec.Body.String(), marker) {
 					t.Fatal("authorized response did not contain expected data")
+				}
+			})
+		}
+	}
+}
+
+// The project may disappear or become unreadable after authorization, before
+// the handler can resolve the company-scoped membership query.
+type hierarchyReadSecondLookupFailure struct {
+	*mockProjectStore
+	failure error
+	gets    int
+}
+
+func (m *hierarchyReadSecondLookupFailure) Get(ctx context.Context, id uuid.UUID) (*store.Project, error) {
+	m.gets++
+	if m.gets > 1 {
+		return nil, m.failure
+	}
+	return m.mockProjectStore.Get(ctx, id)
+}
+
+type hierarchyReadNoListOnFailedScope struct {
+	*mockMembershipStore
+	lists int
+}
+
+func (m *hierarchyReadNoListOnFailedScope) List(ctx context.Context, f store.MembershipFilter) ([]*store.Membership, error) {
+	m.lists++
+	return m.mockMembershipStore.List(ctx, f)
+}
+
+func TestHierarchyMemberReadsFailClosedAfterAuthorization(t *testing.T) {
+	const secret = "synthetic-hierarchy-scope-failure-key"
+	const diagnostic = "synthetic-private-store-failure"
+	for _, route := range []string{"members", "permissions"} {
+		for _, failure := range []struct {
+			name   string
+			err    error
+			status int
+		}{
+			{"deleted", store.ErrNotFound, http.StatusNotFound},
+			{"unavailable", errors.New(diagnostic), http.StatusInternalServerError},
+		} {
+			t.Run(route+"/"+failure.name, func(t *testing.T) {
+				companyID, projectID, workflowID, userID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+				users := newMockUserStore()
+				users.users[userID] = &store.User{ID: userID, Active: true}
+				projects := &hierarchyReadSecondLookupFailure{
+					mockProjectStore: &mockProjectStore{projects: map[uuid.UUID]*store.Project{
+						projectID: {ID: projectID, CompanyID: companyID},
+					}},
+					failure: failure.err,
+				}
+				memberships := &hierarchyReadNoListOnFailedScope{mockMembershipStore: &mockMembershipStore{}}
+				if err := memberships.Create(t.Context(), &store.Membership{
+					ID: uuid.New(), UserID: userID, CompanyID: companyID, Role: store.RoleViewer,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				workflows := &mockWorkflowStore{workflows: map[uuid.UUID]*store.WorkflowRecord{
+					workflowID: {ID: workflowID, ProjectID: projectID},
+				}}
+				router := NewRouter(Stores{
+					Users: users, Sessions: newMockSessionStore(), Companies: newMockCompanyStore(),
+					Projects: projects, Memberships: memberships, Workflows: workflows,
+				}, Config{JWTSecret: secret})
+				path := "/api/v1/projects/" + projectID.String() + "/members"
+				if route == "permissions" {
+					path = "/api/v1/workflows/" + workflowID.String() + "/permissions"
+				}
+				token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+					"sub": userID.String(), "exp": time.Now().Add(time.Hour).Unix(), "type": "access",
+				}).SignedString([]byte(secret))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.Header.Set("Authorization", "Bearer "+token)
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				if rec.Code != failure.status || projects.gets != 2 || memberships.lists != 0 {
+					t.Fatalf("status=%d want=%d; project reads=%d want=2; member lists=%d want=0", rec.Code, failure.status, projects.gets, memberships.lists)
+				}
+				if strings.Contains(rec.Body.String(), diagnostic) {
+					t.Fatal("response leaked internal store error")
 				}
 			})
 		}
