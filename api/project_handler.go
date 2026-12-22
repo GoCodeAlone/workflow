@@ -278,8 +278,18 @@ func (h *ProjectHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "invalid project id")
 		return
 	}
+	proj, err := h.projects.Get(r.Context(), projectID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, "project not found")
+			return
+		}
+		WriteError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	page, pageSize := parsePagination(r)
 	members, err := h.memberships.List(r.Context(), store.MembershipFilter{
+		CompanyID: &proj.CompanyID,
 		ProjectID: &projectID,
 		Pagination: store.Pagination{
 			Offset: (page - 1) * pageSize,
