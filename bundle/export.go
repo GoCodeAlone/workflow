@@ -255,6 +255,12 @@ func readBundleFile(root *os.Root, name string, remaining int) ([]byte, error) {
 	// the original lstat result. Checking only the final path would permit
 	// an internal symlink substitution between checks (e.g. into data/).
 	parent := root
+	defer func() {
+		// The caller owns root. Close only the descriptor opened here.
+		if parent != root {
+			parent.Close()
+		}
+	}()
 	segments := strings.Split(name, "/")
 	for _, component := range segments[:len(segments)-1] {
 		dirInfo, err := parent.Lstat(component)
@@ -265,10 +271,14 @@ func readBundleFile(root *os.Root, name string, remaining int) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer child.Close()
 		actualDir, err := child.Stat(".")
 		if err != nil || !actualDir.IsDir() || !os.SameFile(dirInfo, actualDir) {
+			child.Close()
 			return nil, fmt.Errorf("bundle directory changed during export")
+		}
+		// The verified child remains pinned independently of its parent.
+		if parent != root {
+			parent.Close()
 		}
 		parent = child
 	}
