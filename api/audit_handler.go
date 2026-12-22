@@ -41,7 +41,7 @@ func (h *AuditHandler) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filter := store.AuditFilter{}
+	filter := store.AuditFilter{CompanyID: &companyID}
 	if action := r.URL.Query().Get("action"); action != "" {
 		filter.Action = action
 	}
@@ -72,8 +72,13 @@ func (h *AuditHandler) Query(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if entries == nil {
-		entries = []*store.AuditEntry{}
+	// An injected store may not yet honor CompanyID in its query. Never
+	// serialize an unscoped or differently scoped entry even in that case.
+	scoped := []*store.AuditEntry{}
+	for _, entry := range entries {
+		if entry != nil && entry.CompanyID != nil && *entry.CompanyID == companyID {
+			scoped = append(scoped, entry)
+		}
 	}
-	WriteJSON(w, http.StatusOK, entries)
+	WriteJSON(w, http.StatusOK, scoped)
 }
