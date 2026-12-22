@@ -193,6 +193,26 @@ func TestRunAPIExtractResponseContractRejectsBeforeOutput(t *testing.T) {
 		{name: "unknown_status", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "201", responseContractSuccess)},
 		{name: "wildcard_status", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "2XX", responseContractSuccess)},
 		{name: "unsupported_media", data: []byte(strings.Replace(string(valid), "application/json", "text/plain", 1))},
+		{name: "invalid_utf8", data: append(append([]byte(nil), valid...), 0xff)},
+		{name: "wrong_openapi", data: []byte(strings.Replace(string(valid), "3.0.3", "3.1.0", 1))},
+		{name: "empty_paths", data: []byte(`{"openapi":"3.0.3","paths":{}}`)},
+		{name: "unsupported_root_member", data: []byte(`{"openapi":"3.0.3","paths":{},"components":{}}`)},
+		{name: "query_path", data: responseContractTestDocument("/fixtures/extract/early-error?secret=no", "post", "200", responseContractSuccess)},
+		{name: "empty_responses", data: []byte(`{"openapi":"3.0.3","paths":{"/fixtures/extract/early-error":{"post":{"responses":{}}}}}`)},
+		{name: "unsupported_operation_member", data: []byte(`{"openapi":"3.0.3","paths":{"/fixtures/extract/early-error":{"post":{"summary":"not authored here","responses":{}}}}}`)},
+		{name: "empty_description", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":" "}`)},
+		{name: "unsupported_response_member", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","headers":{}}`)},
+		{name: "unsupported_media_member", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","content":{"application/json":{"schema":{"type":"string"},"example":"no"}}}`)},
+		{name: "unsupported_schema_type", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","content":{"application/json":{"schema":{"type":"null"}}}}`)},
+		{name: "invalid_nullable", data: []byte(strings.Replace(string(valid), `"nullable":true`, `"nullable":"true"`, 1))},
+		{name: "invalid_format", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"boolean","format":"uuid"`, 1))},
+		{name: "invalid_properties", data: []byte(strings.Replace(string(valid), `"type":"object","properties"`, `"type":"string","properties"`, 1))},
+		{name: "required_not_array", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":"ok"`, 1))},
+		{name: "required_duplicate", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":["ok","ok"]`, 1))},
+		{name: "required_undeclared", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":["missing"]`, 1))},
+		{name: "array_without_items", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"array"`, 1))},
+		{name: "items_on_nonarray", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"boolean","items":{"type":"string"}`, 1))},
+
 		{name: "trailing", data: append(append([]byte(nil), valid...), []byte(" {}")...)},
 		{name: "too_deep", data: []byte(strings.Repeat(`{"x":`, responseContractMaxDepth+1) + "null" + strings.Repeat("}", responseContractMaxDepth+1))},
 		{name: "too_large", data: []byte(strings.Repeat(" ", responseContractMaxBytes+1))},
@@ -275,5 +295,59 @@ func TestRunAPIExtractResponseContractRejectsOutputAlias(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(original, after) {
 		t.Fatal("input/output alias changed authored input")
+	}
+}
+
+func TestRunAPIExtractResponseContractSupportedMethodsAndSchemas(t *testing.T) {
+	for _, method := range []string{"get", "put", "delete", "patch", "options"} {
+		t.Run(method, func(t *testing.T) {
+			fixture := fmt.Sprintf("workflows:\n  http:\n    routes:\n      - method: %s\n        path: /fixtures/schema\n        summary: Keep metadata\n", strings.ToUpper(method))
+			const authored = `{"description":"Authored list","content":{"application/json":{"schema":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","format":"uuid","description":"identifier"},"count":{"type":"integer","format":"int64"},"ratio":{"type":"number","format":"double"}},"required":["id"]}}}}}`
+			data := responseContractRun(t, fixture, responseContractTestDocument("/fixtures/schema", method, "200", authored))
+			var spec module.OpenAPISpec
+			if err := json.Unmarshal(data, &spec); err != nil {
+				t.Fatal(err)
+			}
+			op := responseContractOperation(spec.Paths["/fixtures/schema"], method)
+			if op == nil || op.Summary != "Keep metadata" || op.Responses["200"].Description != "Authored list" {
+				t.Fatal("authored response or operation metadata missing")
+			}
+			var expected module.OpenAPIResponse
+			if err := json.Unmarshal([]byte(authored), &expected); err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.Marshal(&expected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(op.Responses["200"])
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("supported schema changed: %s", got)
+			}
+		})
+	}
+	data := responseContractRun(t, responseContractFixture, responseContractTestDocument("/untouched", "get", "200", `{"description":"No content"}`))
+	var spec module.OpenAPISpec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatal(err)
+	}
+	response := spec.Paths["/untouched"].Get.Responses["200"]
+	if response.Description != "No content" || len(response.Content) != 0 {
+		t.Fatal("description-only authored response changed")
+	}
+}
+
+func TestRunAPIExtractResponseContractInvalidInputFilePreservesOutput(t *testing.T) {
+	dir := t.TempDir()
+	fixture := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
+	output := responseContractWrite(t, dir, "openapi.json", []byte("unchanged"))
+	for _, path := range []string{dir, filepath.Join(dir, "missing.json")} {
+		if err := runAPIExtract([]string{"-response-contract", path, "-output", output, fixture}); err == nil {
+			t.Fatal("invalid input accepted")
+		}
+		content, err := os.ReadFile(output)
+		if err != nil || string(content) != "unchanged" {
+			t.Fatal("invalid input changed output")
+		}
 	}
 }
