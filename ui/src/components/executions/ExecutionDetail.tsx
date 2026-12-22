@@ -74,21 +74,18 @@ function JsonViewer({ data, label }: { data: unknown; label: string }) {
           }}
         >
           {json.split('\n').map((line, i) => {
-            // Simple syntax coloring
-            const colored = line
-              .replace(/"([^"]+)":/g, '<key>"$1"</key>:')
-              .replace(/: "([^"]*)"/g, ': <str>"$1"</str>')
-              .replace(/: (\d+\.?\d*)/g, ': <num>$1</num>');
-            return (
-              <span key={i} dangerouslySetInnerHTML={{ __html: colored
-                .replace(/<key>/g, '<span style="color:#89b4fa">')
-                .replace(/<\/key>/g, '</span>')
-                .replace(/<str>/g, '<span style="color:#a6e3a1">')
-                .replace(/<\/str>/g, '</span>')
-                .replace(/<num>/g, '<span style="color:#fab387">')
-                .replace(/<\/num>/g, '</span>')
-              }} />
-            );
+            // Color tokens with React text nodes; execution data is untrusted.
+            const tokens: React.ReactNode[] = [];
+            let offset = 0;
+            for (const match of line.matchAll(/("(?:\\.|[^"\\])*"?)(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)) {
+              tokens.push(line.slice(offset, match.index));
+              const color = match[2] ? '#89b4fa' : match[1] ? '#a6e3a1' : '#fab387';
+              tokens.push(<span key={match.index} style={{ color }}>{match[1] ?? match[3]}</span>);
+              if (match[2]) tokens.push(match[2]);
+              offset = match.index + match[0].length;
+            }
+            tokens.push(line.slice(offset));
+            return <span key={i}>{tokens}</span>;
           }).reduce<React.ReactNode[]>((acc, el, i) => {
             if (i > 0) acc.push('\n');
             acc.push(el);

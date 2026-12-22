@@ -3710,5 +3710,21 @@
     "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "staged",
     "rationale": "Exact reviewed tr statement for release.yml automation."
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "command": "release-tag-canary.sh",
+    "statementSHA256": "14893c7db43ce4689b018e94730cb08c9c3cb77d5e1a99df7f945f2478edc9c9",
+    "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
+    "state": "active",
+    "rationale": "Exact fixed canary verifier/create invocation; no arbitrary command or tag input."
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "command": "release-tag-canary.sh",
+    "statementSHA256": "ecafc54b0f371b15b5e4d93d853fb2e8a0d572af7c33f2c94d99a11e371ffe56",
+    "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
+    "state": "active",
+    "rationale": "Exact fixed canary verifier/create invocation; no arbitrary command or tag input."
   }
 ]

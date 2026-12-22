@@ -480,6 +480,9 @@ func runDeployPhaseWithConfig(
 // runPreDeploySteps executes each pre-deploy step name via wfctl infra apply.
 func runPreDeploySteps(ctx context.Context, steps []string, verbose bool) error {
 	for _, step := range steps {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("step %q: %w", step, err)
+		}
 		fmt.Printf("  pre-deploy: %s\n", step)
 		cmd := newCommandContext(ctx, "wfctl", "infra", "apply", "--step", step) //nolint:gosec // args from config
 		if verbose {
@@ -487,9 +490,10 @@ func runPreDeploySteps(ctx context.Context, steps []string, verbose bool) error 
 			cmd.Stderr = os.Stderr
 		}
 		if err := cmd.Run(); err != nil {
-			// Pre-deploy steps failing is non-fatal if wfctl isn't present (e.g., CI stub).
-			// Log the warning and continue so tests can run without a live cluster.
-			fmt.Printf("  warning: pre-deploy step %q: %v\n", step, err)
+			return fmt.Errorf("step %q: %w", step, err)
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("step %q: %w", step, err)
 		}
 	}
 	return nil
