@@ -36,7 +36,7 @@ A Workflow application starts as a YAML configuration file. The developer:
 ```bash
 # Start developing
 go build -o server ./cmd/server
-export JWT_SECRET="dev-secret"
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 ./server -config my-app/workflow.yaml
 ```
 

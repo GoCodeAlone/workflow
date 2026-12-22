@@ -2,7 +2,10 @@ package main
 
 import (
 	"flag"
+	"io"
+	"log/slog"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -128,4 +131,70 @@ func TestEnvOverridesDoNotPanic(t *testing.T) {
 	}
 
 	applyEnvOverrides() // must not panic
+}
+
+func TestRunMultiWorkflowRejectsWeakJWTSecretBeforeDatabase(t *testing.T) {
+	oldSecret, oldDSN := *jwtSecret, *databaseDSN
+	t.Cleanup(func() { *jwtSecret, *databaseDSN = oldSecret, oldDSN })
+	// Invalid DSN must never be consulted for a missing or weak signing key.
+	*databaseDSN = ":invalid-dsn"
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, tc := range []struct{ name, env, flag string }{
+		{"missing", "", ""},
+		{"old fallback", "dev-secret-change-me", ""},
+		{"short flag", "", "weak"},
+		{"known compose placeholder", "local-dev-secret-change-in-production", ""},
+		{"known ecommerce compose placeholder", "change-me-in-production-use-a-real-secret", ""},
+		{"known ecommerce compose placeholder case variant", "", "CHANGE-ME-IN-PRODUCTION-USE-A-REAL-SECRET"},
+		{"blank key", strings.Repeat(" ", 40), ""},
+		{"padded short key", strings.Repeat(" ", 40) + "weak", ""},
+		{"weak env wins over strong flag", "weak", strings.Repeat("X", 40)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", tc.env)
+			*jwtSecret = tc.flag
+			err := runMultiWorkflow(logger)
+			if err == nil || !strings.Contains(err.Error(), "JWT signing secret") {
+				t.Fatalf("expected signing-key validation before database startup, got %v", err)
+			}
+		})
+	}
+}
+
+func TestRunMultiWorkflowAcceptsExplicitJWTSecret(t *testing.T) {
+	oldSecret, oldDSN := *jwtSecret, *databaseDSN
+	t.Cleanup(func() { *jwtSecret, *databaseDSN = oldSecret, oldDSN })
+	*databaseDSN = ":invalid-dsn"
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// Explicit synthetic fixture; not a shared deployment default.
+	key := "fixture-key-2026-do-not-use-in-deployment"
+	for _, tc := range []struct{ name, env, flag string }{
+		{"environment", key, ""},
+		{"flag", "", key},
+		{"environment precedence", key, "weak"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", tc.env)
+			*jwtSecret = tc.flag
+			if err := runMultiWorkflow(logger); err == nil || !strings.Contains(err.Error(), "connect to postgres") {
+				t.Fatalf("explicit signing key should proceed to synthetic database check, got %v", err)
+			}
+		})
+	}
+}
+
+func TestRunMultiWorkflowAcceptsWorkflowJWTSecretAlias(t *testing.T) {
+	oldSecret, oldDSN, oldFlags := *jwtSecret, *databaseDSN, flag.CommandLine
+	t.Cleanup(func() { *jwtSecret, *databaseDSN, flag.CommandLine = oldSecret, oldDSN, oldFlags })
+	// Isolate flag visitation state from other tests; exercise the actual alias mapping.
+	flag.CommandLine = flag.NewFlagSet("jwt-secret-alias", flag.ContinueOnError)
+	flag.CommandLine.StringVar(jwtSecret, "jwt-secret", "", "")
+	*databaseDSN = ":invalid-dsn"
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("WORKFLOW_JWT_SECRET", "fixture-key-2026-do-not-use-in-deployment")
+	applyEnvOverrides()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if err := runMultiWorkflow(logger); err == nil || !strings.Contains(err.Error(), "connect to postgres") {
+		t.Fatalf("configured signing-key alias should proceed to synthetic database check, got %v", err)
+	}
 }

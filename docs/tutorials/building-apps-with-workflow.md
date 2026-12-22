@@ -611,7 +611,7 @@ Test authentication:
 
 ```bash
 # Set the JWT secret
-export JWT_SECRET="dev-secret-change-in-production"
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 
 # Start the server
 ./server -config my-app/workflow.yaml
@@ -876,7 +876,7 @@ workflows:
 Run it:
 
 ```bash
-export JWT_SECRET="dev-secret-change-in-production"
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 ./server -config my-app/workflow.yaml
 ```
 
@@ -2513,8 +2513,9 @@ Build and run:
 
 ```bash
 docker build -t my-app .
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 docker run -p 8080:8080 \
-  -e JWT_SECRET=your-production-secret \
+  -e JWT_SECRET \
   -e DATABASE_URL=postgres://user:pass@db:5432/myapp \
   my-app
 ```
@@ -2528,7 +2529,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - JWT_SECRET=${JWT_SECRET}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
       - DATABASE_URL=postgres://app:secret@postgres:5432/myapp
     volumes:
       - app-data:/app/data

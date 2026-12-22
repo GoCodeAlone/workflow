@@ -1201,7 +1201,7 @@ For full deployment lifecycle details, see [APPLICATION_LIFECYCLE.md](APPLICATIO
 ### Development
 
 ```bash
-export JWT_SECRET="dev-secret-change-in-production"
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 ./server -config my-app/workflow.yaml
 ```
 
@@ -1230,7 +1230,8 @@ Build and run:
 
 ```bash
 docker build -t my-app .
-docker run -p 8080:8080 -e JWT_SECRET=your-secret my-app
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
+docker run -p 8080:8080 -e JWT_SECRET my-app
 ```
 
 ### Docker Compose with Observability
@@ -1242,7 +1243,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - JWT_SECRET=${JWT_SECRET}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
     volumes:
       - app-data:/app/data
     healthcheck:
@@ -1986,7 +1987,7 @@ middlewares:
 
 ```bash
 # Set required environment variables before running
-export JWT_SECRET="your-secret-here"
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 export DATABASE_URL="postgres://..."
 ./server -config my-app/workflow.yaml
 ```

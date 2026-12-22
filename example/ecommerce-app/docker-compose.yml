@@ -20,7 +20,7 @@ services:
       - "8080:8080"
       - "8081:8081"
     environment:
-      - JWT_SECRET=change-me-in-production-use-a-real-secret
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must contain a private random signing key}
     volumes:
       - store-data:/app/data
     healthcheck:
@@ -87,7 +87,7 @@ services:
       context: ../..
       dockerfile: example/ecommerce-app/Dockerfile
     environment:
-      - JWT_SECRET=change-me-in-production-use-a-real-secret
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must contain a private random signing key}
     command: ["./server", "-config", "config/configs/users-products.yaml"]
     volumes:
       - users-data:/app/data
@@ -106,7 +106,7 @@ services:
       context: ../..
       dockerfile: example/ecommerce-app/Dockerfile
     environment:
-      - JWT_SECRET=change-me-in-production-use-a-real-secret
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must contain a private random signing key}
     command: ["./server", "-config", "config/configs/orders.yaml"]
     volumes:
       - orders-data:/app/data
