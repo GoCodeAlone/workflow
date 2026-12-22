@@ -75,7 +75,7 @@
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "9667d3c1adff2f284e5223128621a67cc785754ce822040128a594bfac690cdf",
-    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
+    "sha256": "aeb17a6f11e20d5c4d90a8d814667edafd3c49bbfad889a0dc28ad7d520988d8",
     "state": "active",
     "rationale": "Stage the exact CI context adding Go 1.27.4 alongside Go 1.27.2 in the test matrix. The build job remains at Go 1.27.4; other jobs are unchanged. Workflow adoption is separate. Exercises fail-closed public workflow policy mutations in CI."
   },
@@ -107,8 +107,16 @@
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
-    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
+    "sha256": "aeb17a6f11e20d5c4d90a8d814667edafd3c49bbfad889a0dc28ad7d520988d8",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/release-tag-canary.sh",
+    "workflowPath": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
+    "sha256": "ec2cf0cd21cdd3624334ff90fd0c92d2166ea18075ff2e39d4a147a9042c8387",
+    "state": "active",
+    "rationale": "Exact wrapper transitively pins standalone Go canary source."
   }
 ]

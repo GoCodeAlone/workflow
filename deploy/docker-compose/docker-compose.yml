@@ -1,6 +1,7 @@
 # Local development stack for the Workflow engine.
 #
-# Usage:
+# Usage (generate once and retain securely for subsequent commands):
+#   export JWT_SECRET="$(openssl rand -hex 32)"
 #   docker compose up -d              # start all services
 #   docker compose up workflow-server # start only the server (and its deps)
 #   docker compose logs -f            # follow logs
@@ -24,7 +25,7 @@ services:
       WORKFLOW_DB_USER: workflow
       WORKFLOW_DB_PASSWORD: workflow
       WORKFLOW_REDIS_ADDR: redis:6379
-      JWT_SECRET: local-dev-secret-change-in-production
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must contain a private random signing key}"
     volumes:
       - ../../example:/etc/workflow/examples:ro
     depends_on:
