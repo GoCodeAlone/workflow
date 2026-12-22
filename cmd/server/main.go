@@ -1531,6 +1531,17 @@ func main() {
 // runs migrations, creates an engine manager, mounts the REST API, and
 // optionally seeds an initial workflow from -config.
 func runMultiWorkflow(logger *slog.Logger) error {
+	// Refuse an unconfigured or known weak signing key before connecting to
+	// persistent storage, bootstrapping accounts, or exposing an API listener.
+	// Count non-padding bytes but preserve the configured key exactly for signing.
+	secret := envOrFlag("JWT_SECRET", jwtSecret)
+	trimmedSecret := strings.TrimSpace(secret)
+	if len(trimmedSecret) < 32 ||
+		strings.EqualFold(trimmedSecret, "local-dev-secret-change-in-production") ||
+		strings.EqualFold(trimmedSecret, "change-me-in-production-use-a-real-secret") {
+		return errors.New("JWT signing secret must be a private, unpredictable key of at least 32 bytes; set JWT_SECRET, WORKFLOW_JWT_SECRET, or -jwt-secret")
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -1592,11 +1603,6 @@ func runMultiWorkflow(logger *slog.Logger) error {
 	}
 
 	// 6. Create API router
-	secret := envOrFlag("JWT_SECRET", jwtSecret)
-	if secret == "" {
-		secret = "dev-secret-change-me"
-		logger.Error("No JWT secret configured — using insecure default; set JWT_SECRET env var or -jwt-secret flag")
-	}
 	stores := apihandler.Stores{
 		Users:       pg.Users(),
 		Sessions:    pg.Sessions(),

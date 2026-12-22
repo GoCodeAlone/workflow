@@ -216,8 +216,14 @@ envFromSecret: workflow-secrets
 
 ## Local Development with Docker Compose
 
+Set a unique random JWT signing key in your shell or secret manager before
+running Compose. Generate it once per development deployment and retain it
+securely for restarts (including `docker compose down`); do not commit the key.
+Compose requires the variable even when only its dependency services start.
+
 ```bash
 cd deploy/docker-compose
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; reuse the securely retained key on later runs
 
 # Start all services (workflow-server + postgres + redis + adminer + prometheus + grafana)
 docker compose up -d
@@ -242,6 +248,7 @@ docker compose down -v
 ### Running just the server dependencies (external server)
 
 ```bash
+# In a fresh shell, set the same privately retained JWT_SECRET first.
 # Start only postgres and redis
 docker compose up -d postgres redis
 
