@@ -150,6 +150,15 @@ Flags can be set via environment variables (used when the flag is not on the com
 | `-admin-password` | Bootstrap admin password (first run) |
 | `-restore-admin` | Restore admin config to embedded default |
 
+In multi-workflow mode (`-database-dsn`), the server refuses startup before
+connecting to PostgreSQL unless a private JWT signing key of at least 32 bytes
+is configured through `JWT_SECRET`, `WORKFLOW_JWT_SECRET`, or `-jwt-secret`.
+Generate a unique random secret (for example, `openssl rand -hex 32`) for each
+deployment, including local development. Never reuse documented placeholder
+values. Deployments that used the historical default should rotate the key and
+review prior authentication activity; existing tokens signed with the old key
+will no longer verify.
+
 ---
 
 ## 3. Configuration
@@ -306,7 +315,7 @@ config:
 ```
 
 ```bash
-export JWT_SECRET="my-signing-key"
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 ./server -config workflow.yaml
 ```
 
@@ -462,10 +471,11 @@ docker run -p 8080:8080 -p 8081:8081 \
   -v $(pwd)/workflow.yaml:/etc/workflow/config.yaml:ro \
   workflow:latest -config /etc/workflow/config.yaml
 
-# Run with environment variables
+# Run with environment variables (set the deployment signing key once)
+export JWT_SECRET="$(openssl rand -hex 32)"
 docker run -p 8080:8080 -p 8081:8081 \
   -e WORKFLOW_CONFIG=/etc/workflow/config.yaml \
-  -e JWT_SECRET=my-secret \
+  -e JWT_SECRET \
   -v $(pwd)/workflow.yaml:/etc/workflow/config.yaml:ro \
   -v workflow-data:/data \
   workflow:latest
@@ -483,7 +493,7 @@ services:
       - "8081:8081"
     environment:
       WORKFLOW_CONFIG: /etc/workflow/config.yaml
-      WORKFLOW_JWT_SECRET: "${JWT_SECRET:-dev-secret}"
+      WORKFLOW_JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set}"
       DATABASE_URL: "postgres://workflow:workflow@postgres:5432/workflow?sslmode=disable"
     volumes:
       - ./workflow.yaml:/etc/workflow/config.yaml:ro
@@ -1088,7 +1098,7 @@ curl -X POST http://localhost:8081/api/v1/admin/engine/validate \
 
 **JWT secret not configured:**
 ```bash
-export WORKFLOW_JWT_SECRET="your-secret-key"
+export WORKFLOW_JWT_SECRET="$(openssl rand -hex 32)"
 # or: kubectl create secret generic workflow-secrets --from-literal=JWT_SECRET="$(openssl rand -base64 32)"
 ```
 
