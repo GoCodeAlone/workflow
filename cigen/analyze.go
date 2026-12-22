@@ -155,7 +155,7 @@ func relativizeConfigPath(path string) string {
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return filepath.Base(path)
 	}
-	return rel
+	return filepath.ToSlash(rel)
 }
 
 // resolveVersion returns v if non-empty, otherwise "latest".

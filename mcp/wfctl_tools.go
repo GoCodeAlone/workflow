@@ -5,9 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -454,7 +458,10 @@ func (s *Server) handleGenerateGithubActions(_ context.Context, req mcp.CallTool
 	}
 
 	if features != nil {
-		cdYAML := mcpGenerateCDWorkflow(features, registry, platforms)
+		cdYAML, err := mcpGenerateCDWorkflow(features, registry, platforms)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
 		result["cd_yaml"] = cdYAML
 		if features.HasPlugin {
 			result["release_yaml"] = mcpGenerateReleaseWorkflow()
@@ -1694,7 +1701,42 @@ func mcpDetectFeatures(cfg *config.WorkflowConfig) *mcpProjectFeatures {
 	return features
 }
 
-func mcpGenerateCDWorkflow(features *mcpProjectFeatures, registry, platforms string) string {
+// The legacy CD artifact accepts a registry login host (optionally with a
+// port) and a comma-separated OCI platform list, not YAML or expressions.
+var (
+	cdRegistryPattern = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?$`)
+	cdPlatformPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)?$`)
+)
+
+func validateCDLiterals(registry, platforms string) (string, error) {
+	if !cdRegistryPattern.MatchString(registry) {
+		return "", fmt.Errorf("invalid CD registry: expected host or host:port")
+	}
+	u, err := url.Parse("https://" + registry)
+	if err != nil || u.Hostname() == "" || (strings.HasPrefix(registry, "[") && net.ParseIP(u.Hostname()) == nil) {
+		return "", fmt.Errorf("invalid CD registry: expected host or host:port")
+	}
+	if u.Port() != "" {
+		port, err := strconv.Atoi(u.Port())
+		if err != nil || port < 1 || port > 65535 {
+			return "", fmt.Errorf("invalid CD registry port")
+		}
+	}
+	list := strings.Split(platforms, ",")
+	for i, platform := range list {
+		list[i] = strings.Trim(platform, " ")
+		if !cdPlatformPattern.MatchString(list[i]) {
+			return "", fmt.Errorf("invalid CD platforms: expected comma-separated os/arch[/variant] literals")
+		}
+	}
+	return strings.Join(list, ","), nil
+}
+
+func mcpGenerateCDWorkflow(features *mcpProjectFeatures, registry, platforms string) (string, error) {
+	platforms, err := validateCDLiterals(registry, platforms)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 
 	b.WriteString("name: CD\n")
@@ -1703,7 +1745,7 @@ func mcpGenerateCDWorkflow(features *mcpProjectFeatures, registry, platforms str
 	b.WriteString("    tags: ['v*']\n")
 	b.WriteString("\n")
 	b.WriteString("env:\n")
-	fmt.Fprintf(&b, "  REGISTRY: %s\n", registry)
+	fmt.Fprintf(&b, "  REGISTRY: '%s'\n", registry)
 	b.WriteString("\n")
 	b.WriteString("jobs:\n")
 	b.WriteString("  build:\n")
@@ -1742,12 +1784,12 @@ func mcpGenerateCDWorkflow(features *mcpProjectFeatures, registry, platforms str
 	b.WriteString("        with:\n")
 	b.WriteString("          context: .\n")
 	b.WriteString("          push: true\n")
-	fmt.Fprintf(&b, "          platforms: %s\n", platforms)
+	fmt.Fprintf(&b, "          platforms: '%s'\n", platforms)
 	b.WriteString("          tags: |\n")
 	b.WriteString("            ${{ env.REGISTRY }}/${{ github.repository }}:${{ github.ref_name }}\n")
 	b.WriteString("            ${{ env.REGISTRY }}/${{ github.repository }}:latest\n")
 
-	return b.String()
+	return b.String(), nil
 }
 
 func (s *Server) handleModernize(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
