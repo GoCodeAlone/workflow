@@ -747,7 +747,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
     "nodeSHA256": "3349aa71987f307abdb6a6e8d8de5e2bfb551aafaf23c183d6bf045e2d91c7b4",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 for reviewed release.yml automation."
   },
@@ -755,7 +755,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
     "nodeSHA256": "53ad3f241f5c8d1d03bf90f108b1cc142bb2f4639861d07e4ecc910983808995",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 for reviewed release.yml automation."
   },
@@ -763,7 +763,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
     "nodeSHA256": "d6b03ef1597a69e1978ead4e5925aed16626c4c8f668cc18cdb4697dc71b85f3",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 for reviewed release.yml automation."
   },
@@ -771,7 +771,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
     "nodeSHA256": "aa9316c4435762c174705f048c55330ce8714ae4b9e14cd2bd58fb95af641c79",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c for reviewed release.yml automation."
   },
@@ -779,7 +779,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
     "nodeSHA256": "dd0c1fa6bc5a336956e083dfd5e0957c008b85168dfa74feb66a1edfa891cb42",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c for reviewed release.yml automation."
   },
@@ -787,7 +787,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c",
     "nodeSHA256": "896e2273c60a2788353bb1389e7c02fb8ee05883bc5ae01e9f593f9d84f73898",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/setup-go for the staged Go 1.27.5 release toolchain; workflow adoption is separate."
   },
@@ -795,7 +795,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
     "nodeSHA256": "0ec922d1fec5835b930f0ad642fc4f4db8396ce77cf54c7e85beb24bc4f1aa04",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e for reviewed release.yml automation."
   },
@@ -803,7 +803,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
     "nodeSHA256": "d6511486d7f0d7044978b8c71828add2508e72a9897718b7a91fdf151ffb3c49",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e for reviewed release.yml automation."
   },
@@ -811,7 +811,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
     "nodeSHA256": "9fde90f1c6c8b6b7d2624941c7e11371cf48406a0bd965c2caf2bfa279de35f2",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a for reviewed release.yml automation."
   },
@@ -819,7 +819,7 @@
     "path": ".github/workflows/release.yml",
     "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
     "nodeSHA256": "f2313c6c3686eb64bc93135f734a625f7de0f413626bfaea35b574f78dac317f",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
     "rationale": "Pinned actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a for reviewed release.yml automation."
   },
@@ -827,96 +827,8 @@
     "path": ".github/workflows/release.yml",
     "uses": "ko-build/setup-ko@d006021bd0c28d1ce33a07e7943d48b079944c8d",
     "nodeSHA256": "901d681634d0e4e7b011708926aa6e0fea756b20e1138ca280c3689a16d6ebde",
-    "contextSHA256": "2f1bbf8c92a85fd2344b9d1cac19c34e74efc777537cb57f831d143982523b50",
+    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
     "state": "active",
-    "rationale": "Pinned ko-build/setup-ko@d006021bd0c28d1ce33a07e7943d48b079944c8d for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
-    "nodeSHA256": "3349aa71987f307abdb6a6e8d8de5e2bfb551aafaf23c183d6bf045e2d91c7b4",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
-    "nodeSHA256": "53ad3f241f5c8d1d03bf90f108b1cc142bb2f4639861d07e4ecc910983808995",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
-    "nodeSHA256": "d6b03ef1597a69e1978ead4e5925aed16626c4c8f668cc18cdb4697dc71b85f3",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
-    "nodeSHA256": "aa9316c4435762c174705f048c55330ce8714ae4b9e14cd2bd58fb95af641c79",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
-    "nodeSHA256": "dd0c1fa6bc5a336956e083dfd5e0957c008b85168dfa74feb66a1edfa891cb42",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c",
-    "nodeSHA256": "896e2273c60a2788353bb1389e7c02fb8ee05883bc5ae01e9f593f9d84f73898",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/setup-go for the staged Go 1.27.5 release toolchain; workflow adoption is separate."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
-    "nodeSHA256": "0ec922d1fec5835b930f0ad642fc4f4db8396ce77cf54c7e85beb24bc4f1aa04",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
-    "nodeSHA256": "d6511486d7f0d7044978b8c71828add2508e72a9897718b7a91fdf151ffb3c49",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
-    "nodeSHA256": "9fde90f1c6c8b6b7d2624941c7e11371cf48406a0bd965c2caf2bfa279de35f2",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
-    "nodeSHA256": "f2313c6c3686eb64bc93135f734a625f7de0f413626bfaea35b574f78dac317f",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
-    "rationale": "Pinned actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a for reviewed release.yml automation."
-  },
-  {
-    "path": ".github/workflows/release.yml",
-    "uses": "ko-build/setup-ko@d006021bd0c28d1ce33a07e7943d48b079944c8d",
-    "nodeSHA256": "901d681634d0e4e7b011708926aa6e0fea756b20e1138ca280c3689a16d6ebde",
-    "contextSHA256": "3379b6a4e29980c07571a9cfdb6ea365c9fdc70ff27e43219c53b6df8b7f8ce0",
-    "state": "staged",
     "rationale": "Pinned ko-build/setup-ko@d006021bd0c28d1ce33a07e7943d48b079944c8d for reviewed release.yml automation."
   },
   {
