@@ -5,7 +5,7 @@ go 1.27.2
 replace github.com/GoCodeAlone/workflow => ../
 
 require (
-	github.com/GoCodeAlone/modular v1.13.6
+	github.com/GoCodeAlone/modular v1.13.7
 	github.com/GoCodeAlone/workflow v0.0.0-00010101000000-000000000000
 	google.golang.org/protobuf v1.36.12
 )
@@ -14,11 +14,11 @@ require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.8.3 // indirect
 	github.com/GoCodeAlone/go-plugin v1.8.0 // indirect
-	github.com/GoCodeAlone/modular/modules/auth v1.19.0 // indirect
-	github.com/GoCodeAlone/modular/modules/cache v1.19.0 // indirect
-	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.12.1 // indirect
-	github.com/GoCodeAlone/modular/modules/jsonschema v1.17.0 // indirect
-	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.12.0 // indirect
+	github.com/GoCodeAlone/modular/modules/auth v1.20.0 // indirect
+	github.com/GoCodeAlone/modular/modules/cache v1.19.1 // indirect
+	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.12.2 // indirect
+	github.com/GoCodeAlone/modular/modules/jsonschema v1.19.1 // indirect
+	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.12.1 // indirect
 	github.com/GoCodeAlone/yaegi v0.17.2 // indirect
 	github.com/IBM/sarama v1.50.3 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
@@ -120,7 +120,7 @@ require (
 	github.com/jcmturner/gokrb5/v8 v8.4.4 // indirect
 	github.com/jcmturner/rpc/v2 v2.0.3 // indirect
 	github.com/json-iterator/go v1.1.13-0.20220915233716-71ac16282d12 // indirect
-	github.com/klauspost/compress v1.20.2 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect

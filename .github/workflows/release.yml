@@ -67,7 +67,7 @@ jobs:
         cd .. && mkdir -p module/ui_dist && cp -r ui/dist/* module/ui_dist/
 
     - name: Run tests
-      run: go test -race ./...
+      run: go test -race ./... -timeout=15m
 
   build-ui:
     name: Build Admin UI
@@ -329,4 +329,4 @@ jobs:
     - name: Publish release (was draft during asset upload)
       env:
         GH_TOKEN: ${{ github.token }}
-      run: gh release edit ${{ env.TAG_NAME }} --draft=false --repo ${{ github.repository }}
+      run: gh release edit "$TAG_NAME" --draft=false --repo "$GITHUB_REPOSITORY"

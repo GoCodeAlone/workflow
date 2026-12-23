@@ -6,6 +6,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -117,6 +118,17 @@ func NewServer(pluginDir string, opts ...ServerOption) *Server {
 		opt(s)
 	}
 
+	// Preserve the established optional-arguments contract across SDK versions.
+	// Normalize only the explicit null wire representation to an empty object,
+	// before the SDK validates it. Required fields and all other shapes still
+	// go through the same input schema validation.
+	hooks := &server.Hooks{}
+	hooks.AddBeforeCallTool(func(_ context.Context, _ any, request *mcp.CallToolRequest) {
+		if request.Params.Arguments == nil && bytes.Equal(bytes.TrimSpace(request.Params.RawArguments), []byte("null")) {
+			request.Params.Arguments = map[string]any{}
+			request.Params.RawArguments = json.RawMessage("{}")
+		}
+	})
 	s.mcpServer = server.NewMCPServer(
 		"wfctl-mcp",
 		Version,
@@ -124,6 +136,7 @@ func NewServer(pluginDir string, opts ...ServerOption) *Server {
 		server.WithResourceCapabilities(false, true),
 		server.WithInstructions(serverInstructions),
 		server.WithInputSchemaValidation(),
+		server.WithHooks(hooks),
 		server.WithCacheHints(0, mcp.CacheScopePrivate),
 	)
 
