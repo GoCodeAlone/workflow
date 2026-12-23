@@ -118,18 +118,8 @@ func (h *OrgHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Get handles GET /api/v1/organizations/{id}.
 func (h *OrgHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid organization id")
-		return
-	}
-	org, err := h.companies.Get(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			WriteError(w, http.StatusNotFound, "organization not found")
-			return
-		}
-		WriteError(w, http.StatusInternalServerError, "internal error")
+	org := h.requireOrganizationRole(w, r, store.RoleViewer)
+	if org == nil {
 		return
 	}
 	WriteJSON(w, http.StatusOK, org)
