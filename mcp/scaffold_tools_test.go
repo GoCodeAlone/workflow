@@ -211,6 +211,10 @@ ci:
 	if !strings.Contains(text, "wfctl ci run") {
 		t.Error("expected wfctl ci run call")
 	}
+	if strings.Count(text, "GoCodeAlone/setup-wfctl@544467d2d1f47cf0b4a59fd98b52fe8fd2750572 # v1.1.4") != 3 {
+		t.Error("expected current SHA-pinned setup-wfctl in build and both deploy jobs")
+	}
+
 	if !strings.Contains(text, "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3") {
 		t.Error("expected SHA-pinned checkout action")
 	}
