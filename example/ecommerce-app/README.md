@@ -32,6 +32,7 @@ Starts the store, Prometheus, and Grafana:
 
 ```bash
 cd workflow
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; reuse for all services and restarts
 docker compose -f example/ecommerce-app/docker-compose.yml up --build
 ```
 
@@ -50,7 +51,7 @@ cd workflow
 go build -o server ./cmd/server
 
 # Set a JWT signing secret
-export JWT_SECRET="my-dev-secret"
+export JWT_SECRET="$(openssl rand -hex 32)"  # generate once; retain securely for restarts
 
 # Run with the e-commerce config
 ./server -config example/ecommerce-app/workflow.yaml
