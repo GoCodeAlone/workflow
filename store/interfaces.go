@@ -205,6 +205,9 @@ type LogStore interface {
 // --- AuditStore ---
 
 // AuditStore defines persistence operations for audit log entries.
+// Company-scoped results must carry a trustworthy AuditEntry.CompanyID and
+// honor a non-nil AuditFilter.CompanyID. Unknown or unscoped records must never
+// be returned for a scoped filter. PostgreSQL derives scope at write time.
 type AuditStore interface {
 	// Record adds an audit entry.
 	Record(ctx context.Context, e *AuditEntry) error

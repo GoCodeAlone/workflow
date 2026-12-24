@@ -1075,6 +1075,7 @@ func (s *MockLogStore) CountByLevel(_ context.Context, workflowID uuid.UUID) (ma
 // ---------------------------------------------------------------------------
 
 // MockAuditStore is an in-memory implementation of AuditStore for testing.
+// Fixtures may set CompanyID to represent scope already derived by a real store.
 type MockAuditStore struct {
 	mu      sync.Mutex
 	entries []*AuditEntry
@@ -1092,6 +1093,10 @@ func (s *MockAuditStore) Record(_ context.Context, e *AuditEntry) error {
 	e.ID = s.idSeq.Add(1)
 	e.CreatedAt = time.Now()
 	cp := *e
+	if e.CompanyID != nil {
+		cid := *e.CompanyID
+		cp.CompanyID = &cid
+	}
 	if e.UserID != nil {
 		uid := *e.UserID
 		cp.UserID = &uid
@@ -1109,6 +1114,9 @@ func (s *MockAuditStore) Query(_ context.Context, f AuditFilter) ([]*AuditEntry,
 	defer s.mu.Unlock()
 	var results []*AuditEntry
 	for _, e := range s.entries {
+		if f.CompanyID != nil && (e.CompanyID == nil || *e.CompanyID != *f.CompanyID) {
+			continue
+		}
 		if f.UserID != nil {
 			if e.UserID == nil || *e.UserID != *f.UserID {
 				continue
@@ -1132,6 +1140,10 @@ func (s *MockAuditStore) Query(_ context.Context, f AuditFilter) ([]*AuditEntry,
 			continue
 		}
 		cp := *e
+		if e.CompanyID != nil {
+			cid := *e.CompanyID
+			cp.CompanyID = &cid
+		}
 		if e.UserID != nil {
 			uid := *e.UserID
 			cp.UserID = &uid
