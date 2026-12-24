@@ -442,6 +442,36 @@ func TestExtractSQLColumns(t *testing.T) {
 			expected: nil,
 		},
 		{
+			name:     "outer select after data modifying CTEs",
+			query:    "WITH eligible AS (SELECT id, name FROM users), recorded AS (INSERT INTO audit SELECT id FROM eligible RETURNING id) SELECT EXISTS(SELECT 1 FROM recorded) AS applied",
+			expected: []string{"applied"},
+		},
+		{
+			name:     "outer select with from clause and nested select",
+			query:    "WITH selected AS (SELECT id FROM users) SELECT id AS outer_id, (SELECT 1 FROM selected) AS count_hint FROM selected",
+			expected: []string{"outer_id", "count_hint"},
+		},
+		{
+			name:     "insert select is not top-level select output",
+			query:    "INSERT INTO archive SELECT id FROM users",
+			expected: nil,
+		},
+		{
+			name:     "outer DML with a nested read",
+			query:    "WITH selected AS (SELECT id FROM users) INSERT INTO archive SELECT id FROM selected RETURNING id",
+			expected: nil,
+		},
+		{
+			name:     "outer select terminal semicolon",
+			query:    "WITH eligible AS (SELECT id FROM users) SELECT EXISTS(SELECT 1 FROM eligible) AS applied;",
+			expected: []string{"applied"},
+		},
+		{
+			name:     "outer select after Unicode literal",
+			query:    "WITH eligible AS (SELECT 'ı' AS label) SELECT label AS output FROM eligible",
+			expected: []string{"output"},
+		},
+		{
 			name:     "wildcard",
 			query:    "SELECT * FROM users",
 			expected: nil, // star is filtered
@@ -478,5 +508,32 @@ func TestRefValidationResult_HasIssues(t *testing.T) {
 	r2.Errors = append(r2.Errors, "some error")
 	if !r2.HasIssues() {
 		t.Error("expected HasIssues()=true after adding error")
+	}
+}
+
+func TestValidatePipelineTemplateRefs_CTEOuterProjection(t *testing.T) {
+	const query = "WITH eligible AS (SELECT id, name FROM users), recorded AS (INSERT INTO audit SELECT id FROM eligible RETURNING id) SELECT EXISTS(SELECT 1 FROM recorded) AS applied"
+	for _, tc := range []struct {
+		field       string
+		wantWarning bool
+	}{{"applied", false}, {"id", true}, {"missing", true}} {
+		t.Run(tc.field, func(t *testing.T) {
+			pipelines := map[string]any{
+				"callback": map[string]any{"steps": []any{
+					map[string]any{"name": "persist", "type": "step.db_query", "config": map[string]any{"mode": "single", "query": query}},
+					map[string]any{"name": "route", "type": "step.conditional", "config": map[string]any{"field": "steps.persist.row." + tc.field}},
+				}},
+			}
+			result := validation.ValidatePipelineTemplateRefs(pipelines)
+			mismatch := false
+			for _, warning := range result.Warnings {
+				if strings.Contains(warning, "SQL query does not select column") {
+					mismatch = true
+				}
+			}
+			if mismatch != tc.wantWarning {
+				t.Fatalf("mismatch warning=%v want=%v: %v", mismatch, tc.wantWarning, result.Warnings)
+			}
+		})
 	}
 }

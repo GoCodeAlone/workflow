@@ -504,17 +504,30 @@ func hasDynamicOutputs(outputs []schema.InferredOutput) bool {
 // ExtractSQLColumns parses a SQL SELECT statement and returns the column names
 // (or aliases) from the SELECT clause.
 func ExtractSQLColumns(query string) []string {
-	// Normalize whitespace
-	query = strings.Join(strings.Fields(query), " ")
-
-	// Find SELECT ... FROM
+	// Normalize whitespace and pad the beginning so the shared top-level
+	// keyword scanner recognizes a SELECT at the beginning of the statement.
+	query = " " + strings.Join(strings.Fields(strings.TrimSuffix(strings.TrimSpace(query), ";")), " ")
 	upper := strings.ToUpper(query)
-	selectIdx := strings.Index(upper, "SELECT ")
+	selectIdx := -1
+	switch {
+	case strings.HasPrefix(upper, " SELECT "):
+		selectIdx = 0
+	case strings.HasPrefix(upper, " WITH "):
+		// CTE bodies are parenthesized; only the outer statement produces
+		// the query's visible row. A DML statement containing a SELECT
+		// is not a SELECT result and must not infer the inner columns.
+		selectIdx = topLevelSQLKeywordIndex(query, 0, " SELECT ")
+		for _, keyword := range []string{" INSERT ", " UPDATE ", " DELETE ", " MERGE ", " VALUES "} {
+			if idx := topLevelSQLKeywordIndex(query, 0, keyword); idx >= 0 && idx < selectIdx {
+				return nil
+			}
+		}
+	}
 	if selectIdx < 0 {
 		return nil
 	}
 
-	selectStart := selectIdx + len("SELECT ")
+	selectStart := selectIdx + len(" SELECT ")
 	fromIdx := topLevelSQLKeywordIndex(query, selectStart, " FROM ")
 	selectClause := query[selectStart:]
 	if fromIdx > selectStart {
@@ -558,7 +571,6 @@ func ExtractSQLColumns(query string) []string {
 }
 
 func topLevelSQLKeywordIndex(query string, start int, keyword string) int {
-	upper := strings.ToUpper(query)
 	depth := 0
 	var quote byte
 	for i := start; i <= len(query)-len(keyword); i++ {
@@ -579,7 +591,7 @@ func topLevelSQLKeywordIndex(query string, start int, keyword string) int {
 				depth--
 			}
 		default:
-			if depth == 0 && strings.HasPrefix(upper[i:], keyword) {
+			if depth == 0 && strings.EqualFold(query[i:i+len(keyword)], keyword) {
 				return i
 			}
 		}
