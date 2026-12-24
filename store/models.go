@@ -231,6 +231,9 @@ type ExecutionLog struct {
 
 // AuditEntry represents an entry in the audit log.
 type AuditEntry struct {
+	// CompanyID is the immutable scope captured by the store, not audit details.
+	// Nil means unscoped and must not be disclosed by a company audit endpoint.
+	CompanyID    *uuid.UUID      `json:"-"`
 	ID           int64           `json:"id"`
 	UserID       *uuid.UUID      `json:"user_id,omitempty"`
 	Action       string          `json:"action"`
@@ -303,6 +306,9 @@ type LogFilter struct {
 
 // AuditFilter specifies criteria for querying audit entries.
 type AuditFilter struct {
+	// CompanyID restricts results to an exact stored audit scope.
+	// Nil leaves scope unrestricted for existing internal callers.
+	CompanyID    *uuid.UUID
 	UserID       *uuid.UUID
 	Action       string
 	ResourceType string
