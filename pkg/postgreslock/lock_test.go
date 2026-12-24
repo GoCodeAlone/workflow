@@ -99,6 +99,60 @@ func expectExclusiveBlocked(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	}
 }
 
+// Observe the actual backend waiting on this fixture's unique key before
+// cancellation. The rightful owner stays held while the canceled Acquire
+// returns, so a remaining ungranted row cannot be mistaken for a new owner.
+func expectCanceledWaiterCleared(t *testing.T, ctx context.Context, pool *pgxpool.Pool, observer *pgx.Conn, key int64) {
+	t.Helper()
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		lease, err := Acquire(wait, pool, key, Exclusive)
+		if lease != nil {
+			_ = lease.Release(context.Background())
+		}
+		done <- err
+	}()
+	waiters := func() int {
+		t.Helper()
+		var count int
+		if err := observer.QueryRow(ctx, `SELECT count(*) FROM pg_locks
+			WHERE locktype='advisory' AND classid::bigint=$1 AND objid::bigint=$2
+			AND objsubid=1 AND NOT granted`,
+			int64(uint64(key)>>32), int64(uint64(key)&0xffffffff)).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for waiters() != 1 {
+		select {
+		case <-tick.C:
+		case <-deadline.C:
+			t.Fatal("exact PostgreSQL waiter never entered")
+		case err := <-done:
+			t.Fatalf("acquisition ended before cancellation: %v", err)
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected canceled acquisition, got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("canceled acquisition did not finish")
+	}
+	if got := waiters(); got != 0 {
+		t.Fatalf("canceled acquisition left %d backend advisory waiters", got)
+	}
+	observeExclusive(t, ctx, observer, key, false)
+}
+
 func TestOwnedSessionLive(t *testing.T) {
 	ctx, pool, observer, key := liveFixture(t, 2)
 	first := acquireLive(t, ctx, pool, key, Exclusive)
@@ -118,7 +172,7 @@ func TestOwnedSessionLive(t *testing.T) {
 	second := acquireLive(t, ctx, pool, key, Exclusive)
 	releaseLive(t, ctx, first)
 	observeExclusive(t, ctx, observer, key, false)
-	expectExclusiveBlocked(t, ctx, pool, key)
+	expectCanceledWaiterCleared(t, ctx, pool, observer, key)
 	releaseLive(t, ctx, second)
 	observeExclusive(t, ctx, observer, key, true)
 }
