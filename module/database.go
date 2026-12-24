@@ -124,7 +124,7 @@ func (w *WorkflowDatabase) Open() (*sql.DB, error) {
 		return w.db, nil
 	}
 
-	db, err := sql.Open(w.config.Driver, w.buildDSN())
+	db, err := openWorkflowSQLDatabase(w.config.Driver, w.buildDSN())
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -208,13 +208,13 @@ func (w *WorkflowDatabase) Query(ctx context.Context, sqlStr string, args ...any
 
 	rows, err := db.QueryContext(ctx, sqlStr, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query failed: %w", err)
+		return nil, fmt.Errorf("query failed: %w", databaseStatementError(ctx, db, err))
 	}
 	defer func() { _ = rows.Close() }()
 
 	columns, err := rows.Columns()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get columns: %w", err)
+		return nil, fmt.Errorf("failed to get columns: %w", databaseStatementError(ctx, db, err))
 	}
 
 	result := &QueryResult{
@@ -230,7 +230,7 @@ func (w *WorkflowDatabase) Query(ctx context.Context, sqlStr string, args ...any
 		}
 
 		if err := rows.Scan(valuePtrs...); err != nil {
-			return nil, fmt.Errorf("failed to scan row: %w", err)
+			return nil, fmt.Errorf("failed to scan row: %w", databaseStatementError(ctx, db, err))
 		}
 
 		row := make(map[string]any)
@@ -248,7 +248,7 @@ func (w *WorkflowDatabase) Query(ctx context.Context, sqlStr string, args ...any
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows iteration error: %w", err)
+		return nil, fmt.Errorf("rows iteration error: %w", databaseStatementError(ctx, db, err))
 	}
 
 	result.Count = len(result.Rows)
@@ -267,12 +267,12 @@ func (w *WorkflowDatabase) Execute(ctx context.Context, sqlStr string, args ...a
 
 	result, err := db.ExecContext(ctx, sqlStr, args...)
 	if err != nil {
-		return 0, fmt.Errorf("execute failed: %w", err)
+		return 0, fmt.Errorf("execute failed: %w", databaseStatementError(ctx, db, err))
 	}
 
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return 0, fmt.Errorf("failed to get rows affected: %w", err)
+		return 0, fmt.Errorf("failed to get rows affected: %w", databaseStatementError(ctx, db, err))
 	}
 
 	return rowsAffected, nil

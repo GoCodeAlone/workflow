@@ -168,9 +168,18 @@ func discard(conn *pgxpool.Conn) error {
 	raw := conn.Hijack()
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
-	// pgx Close physically closes the transport even when its context expires.
-	if err := raw.Close(ctx); err != nil {
-		return fmt.Errorf("close uncertain postgres advisory lock session: %w", err)
+	// An interrupted query may already have marked the pgx connection closed
+	// and started asynchronous cancellation. Close then returns without waiting
+	// for that cancellation and transport cleanup. Never report cleanup as
+	// complete until the driver's cleanup finishes or the bound expires.
+	closeErr := raw.Close(ctx)
+	select {
+	case <-raw.PgConn().CleanupDone():
+	case <-ctx.Done():
+		return errors.Join(closeErr, fmt.Errorf("await uncertain postgres advisory lock session cleanup: %w", ctx.Err()))
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close uncertain postgres advisory lock session: %w", closeErr)
 	}
 	return nil
 }

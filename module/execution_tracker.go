@@ -483,8 +483,7 @@ func (t *ExecutionTracker) TrackPipelineExecution(
 	// Create a per-execution shallow copy of the pipeline so that setting
 	// ExecutionID and EventRecorder on it does not race with concurrent
 	// requests that share the same pipeline instance (route pipelines are
-	// created once and reused). seqNum is reset inside Execute(), so the
-	// value inherited by the copy is harmless.
+	// created once and reused).
 	execPipeline := *pipeline
 	execPipeline.ExecutionID = execID
 	execPipeline.EventRecorder = t

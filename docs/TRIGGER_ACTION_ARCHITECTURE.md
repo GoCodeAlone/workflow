@@ -22,9 +22,9 @@ The engine has three distinct concepts that process events:
 | `MessagingWorkflowHandler` | `"messaging"` | Subscribes message handlers to broker topics |
 | `StateMachineWorkflowHandler` | `"statemachine"` | Registers state/transition definitions on an engine |
 | `SchedulerWorkflowHandler` | `"scheduler"` | Schedules jobs on a scheduler service |
-| `IntegrationWorkflowHandler` | `"integration"` | Configures external connectors and multi-step flows |
+| `IntegrationWorkflowHandler` | `"integration"` | Registers/validates connectors; trusted typed Go steps can execute via the explicit integration API |
 
-Each handler's `ConfigureWorkflow()` method reads its section of the YAML, finds the relevant services in the registry, and wires them together. Each handler's `ExecuteWorkflow()` method handles runtime dispatch.
+Each handler's `ConfigureWorkflow()` method reads its section of the YAML, finds the relevant services in the registry, and wires them together. Runtime dispatch uses the handler's `ExecuteWorkflow()` method. The legacy integration dispatch boundary rejects runtime-defined plans; use authored pipelines or the explicit trusted Go integration API instead. See [the migration guide](migrations/2026-12-24-legacy-integration-runtime-dispatch.md).
 
 **Triggers** -- Registered in `cmd/server/main.go` and configured from the YAML `triggers:` section. Four triggers exist:
 
