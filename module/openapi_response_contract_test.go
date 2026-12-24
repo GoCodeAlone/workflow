@@ -104,6 +104,11 @@ pipelines:
       config:
         method: POST
         path: /items
+  no_trigger_ignored:
+    steps: []
+  http_no_config_ignored:
+    trigger:
+      type: http
   scheduled_ignored:
     trigger:
       type: schedule
@@ -119,13 +124,20 @@ pipelines:
 	wfMap := cfg.Workflows["http"].(map[string]any)
 	wfMap["routes"] = append(wfMap["routes"].([]any), "non-map-route")
 
-	const authoredResp = `{"description":"Authored item response","content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"string","format":"uuid"},"tags":{"type":"array","items":{"type":"string"}},"meta":{"type":"object","nullable":true}},"required":["id"]}}}}`
+	const authoredResp = `{"description":"Authored item response","content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"string","format":"uuid","description":"identifier"},"tags":{"type":"array","items":{"type":"string"}},"meta":{"type":"object","nullable":true}},"required":["id"]}}}}`
+
+	// Verify copy-on-write snapshot isolation: prior GetSpec pointer is never mutated.
+	priorSnap := gen.GetSpec()
+	priorDesc := priorSnap.Paths["/items"].Get.Responses["200"].Description
 
 	for _, method := range []string{"get", "post", "put", "delete", "patch", "options"} {
 		contract := fmt.Sprintf(`{"openapi":"3.0.3","paths":{"/items":{%q:{"responses":{"200":%s}}}}}`, method, authoredResp)
 		if err := gen.ApplyResponseContract(cfg, []byte(contract)); err != nil {
 			t.Fatalf("ApplyResponseContract(%s): %v", method, err)
 		}
+	}
+	if priorSnap.Paths["/items"].Get.Responses["200"].Description != priorDesc {
+		t.Fatal("ApplyResponseContract mutated previously published GetSpec snapshot")
 	}
 
 	// Verify both JSON and YAML HTTP handlers reflect the authored contract.
@@ -158,16 +170,24 @@ pipelines:
 		}
 	}
 
-	// Concurrent reads via ServeJSON/ServeYAML/GetSpec alongside ApplyResponseContract under -race.
+	// Concurrent reads via GetSpec+marshal, ServeJSON, and ServeYAML alongside
+	// ApplyResponseContract and ApplyResponseContractFile under -race.
+	dir := t.TempDir()
+	contractFile := filepath.Join(dir, "concurrent_contract.json")
+	contractBytesA := []byte(fmt.Sprintf(`{"openapi":"3.0.3","paths":{"/items":{"get":{"responses":{"200":%s}}}}}`, authoredResp))
+	contractBytesB := []byte(`{"openapi":"3.0.3","paths":{"/items":{"get":{"responses":{"200":{"description":"Alternate snapshot"}}}}}}`)
+	if err := os.WriteFile(contractFile, contractBytesB, 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	var wg sync.WaitGroup
-	errCh := make(chan error, 32)
-	contractBytes := []byte(fmt.Sprintf(`{"openapi":"3.0.3","paths":{"/items":{"get":{"responses":{"200":%s}}}}}`, authoredResp))
+	errCh := make(chan error, 64)
 	for range 4 {
-		wg.Add(3)
+		wg.Add(5)
 		go func() {
 			defer wg.Done()
-			for range 10 {
-				if err := gen.ApplyResponseContract(cfg, contractBytes); err != nil {
+			for range 15 {
+				if err := gen.ApplyResponseContract(cfg, contractBytesA); err != nil {
 					errCh <- err
 					return
 				}
@@ -176,6 +196,33 @@ pipelines:
 		go func() {
 			defer wg.Done()
 			for range 10 {
+				if err := gen.ApplyResponseContractFile(cfg, contractFile, ""); err != nil {
+					errCh <- err
+					return
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				snap := gen.GetSpec()
+				if snap == nil {
+					errCh <- fmt.Errorf("GetSpec returned nil")
+					return
+				}
+				if _, err := json.Marshal(snap); err != nil {
+					errCh <- fmt.Errorf("json.Marshal(GetSpec): %w", err)
+					return
+				}
+				if _, err := yaml.Marshal(snap); err != nil {
+					errCh <- fmt.Errorf("yaml.Marshal(GetSpec): %w", err)
+					return
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 15 {
 				rec := httptest.NewRecorder()
 				gen.ServeJSON(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
 				if rec.Code != http.StatusOK {
@@ -186,7 +233,7 @@ pipelines:
 		}()
 		go func() {
 			defer wg.Done()
-			for range 10 {
+			for range 15 {
 				rec := httptest.NewRecorder()
 				gen.ServeYAML(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.yaml", nil))
 				if rec.Code != http.StatusOK {
@@ -214,16 +261,38 @@ workflows:
 	gen, cfg := buildModuleResponseContractTestGen(t, cfgYAML)
 	valid := []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"Healthy"}}}}}}`)
 
-	// Nil spec / nil config rejected without panic.
+	// Nil generator spec, invalid contract on generator, nil spec, and nil config rejected without panic.
+	emptyGen := NewOpenAPIGenerator("empty", OpenAPIGeneratorConfig{})
+	if err := emptyGen.ApplyResponseContract(cfg, valid); err == nil {
+		t.Fatal("expected error for generator with nil spec")
+	}
+	beforeInvalid := gen.GetSpec()
+	if err := gen.ApplyResponseContract(cfg, []byte(`{"openapi":"3.1.0","paths":{}}`)); err == nil {
+		t.Fatal("expected error for invalid contract on generator")
+	}
+	if gen.GetSpec() != beforeInvalid {
+		t.Fatal("failed ApplyResponseContract replaced generator spec pointer")
+	}
 	if err := ApplyOpenAPIResponseContract(nil, cfg, valid); err == nil {
 		t.Fatal("expected error for nil spec")
 	}
 	if err := ApplyOpenAPIResponseContract(gen.GetSpec(), nil, valid); err == nil {
 		t.Fatal("expected error for nil config")
 	}
-	// Unknown method lookup helper returns nil cleanly.
+	// Unknown method lookup helper and nil path return nil cleanly.
+	if op := responseContractOperation(nil, "get"); op != nil {
+		t.Fatalf("expected nil op for nil path, got %v", op)
+	}
 	if op := responseContractOperation(gen.GetSpec().Paths["/health"], "trace"); op != nil {
 		t.Fatalf("expected nil op for unsupported method, got %v", op)
+	}
+	// Clone handles nil path item cleanly.
+	specWithNilPath := cloneOpenAPISpecForResponseContract(&OpenAPISpec{
+		OpenAPI: "3.0.3",
+		Paths:   map[string]*OpenAPIPath{"/empty": nil},
+	})
+	if specWithNilPath.Paths["/empty"] != nil {
+		t.Fatal("expected nil path item to remain nil after clone")
 	}
 
 	// Direct byte-slice bounds, UTF-8, and JSON decoder error paths.
@@ -255,7 +324,7 @@ workflows:
 		{"unsupported_response_member", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","headers":{}}}}}}}`)},
 		{"empty_description", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":" "}}}}}}`)},
 		{"unsupported_media", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"text/plain":{"schema":{"type":"string"}}}}}}}}}`)},
-		{"unsupported_media_member", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"string"},"example":"x"}}}}}}}}}`)},
+		{"unsupported_media_member", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"string"},"example":"x"}}}}}}}}`)},
 		{"unsupported_schema_type", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"null"}}}}}}}}}`)},
 		{"invalid_format_on_bool", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"boolean","format":"uuid"}}}}}}}}}`)},
 		{"invalid_nullable", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"string","nullable":"yes"}}}}}}}}}`)},
@@ -265,7 +334,8 @@ workflows:
 		{"required_duplicate", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"object","properties":{"a":{"type":"string"}},"required":["a","a"]}}}}}}}}}`)},
 		{"required_undeclared", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"object","properties":{"a":{"type":"string"}},"required":["b"]}}}}}}}}}`)},
 		{"array_missing_items", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"array"}}}}}}}}}`)},
-		{"items_on_nonarray", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"string","items":{"type":"string"}}}}}}}}}}}`)},
+		{"invalid_array_items_schema", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"array","items":{"type":"null"}}}}}}}}}}`)},
+		{"items_on_nonarray", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"string","items":{"type":"string"}}}}}}}}}}`)},
 		{"too_deep", []byte(strings.Repeat(`{"x":`, OpenAPIResponseContractMaxDepth+1) + "null" + strings.Repeat("}", OpenAPIResponseContractMaxDepth+1))},
 		{"unsupported_schema_member", []byte(`{"openapi":"3.0.3","paths":{"/health":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/X"}}}}}}}}}`)},
 	} {
@@ -276,25 +346,85 @@ workflows:
 		})
 	}
 
-	// File helper happy path, missing file, directory, and output aliasing.
+	// File helper happy path, missing file, directory, oversized/invalid UTF-8,
+	// hardlink/symlink aliasing, nonregular output, and invalid output parent path.
 	dir := t.TempDir()
 	contractPath := filepath.Join(dir, "contract.json")
 	if err := os.WriteFile(contractPath, valid, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := gen.ApplyResponseContractFile(cfg, contractPath, contractPath); err == nil {
-		t.Fatal("expected output alias rejection")
+	oversizedPath := filepath.Join(dir, "oversized.json")
+	if err := os.WriteFile(oversizedPath, bytes.Repeat([]byte(" "), OpenAPIResponseContractMaxBytes+1), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if err := gen.ApplyResponseContractFile(cfg, dir, ""); err == nil {
-		t.Fatal("expected directory input rejection")
+	hardlinkOut := filepath.Join(dir, "hardlink.json")
+	if err := os.Link(contractPath, hardlinkOut); err != nil {
+		t.Fatal(err)
 	}
-	if err := gen.ApplyResponseContractFile(cfg, filepath.Join(dir, "missing.json"), ""); err == nil {
-		t.Fatal("expected missing file rejection")
+	symlinkOut := filepath.Join(dir, "symlink.json")
+	if err := os.Symlink(contractPath, symlinkOut); err != nil {
+		t.Fatal(err)
+	}
+	symlinkDirOut := filepath.Join(dir, "symlink_dir")
+	if err := os.Symlink(dir, symlinkDirOut); err != nil {
+		t.Fatal(err)
+	}
+	danglingSymlinkOut := filepath.Join(dir, "dangling.json")
+	if err := os.Symlink(filepath.Join(dir, "not-there.json"), danglingSymlinkOut); err != nil {
+		t.Fatal(err)
+	}
+	badSymlinkOut := filepath.Join(dir, "bad_symlink.json")
+	if err := os.Symlink(filepath.Join(contractPath, "impossible"), badSymlinkOut); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		in     string
+		output string
+	}{
+		{"same_path_alias", contractPath, contractPath},
+		{"hardlink_alias", contractPath, hardlinkOut},
+		{"symlink_alias", contractPath, symlinkOut},
+		{"directory_output", contractPath, dir},
+		{"symlink_directory_output", contractPath, symlinkDirOut},
+		{"bad_symlink_output", contractPath, badSymlinkOut},
+		{"notdir_output", contractPath, filepath.Join(contractPath, "child.json")},
+		{"directory_input", dir, ""},
+		{"missing_input", filepath.Join(dir, "missing.json"), ""},
+		{"oversized_input", oversizedPath, ""},
+	} {
+		t.Run("file_"+tc.name, func(t *testing.T) {
+			if err := gen.ApplyResponseContractFile(cfg, tc.in, tc.output); err == nil {
+				t.Fatalf("expected rejection for %s", tc.name)
+			}
+		})
+	}
+	if err := ApplyOpenAPIResponseContractFile(gen.GetSpec(), cfg, contractPath, contractPath); err == nil {
+		t.Fatal("expected direct file helper alias rejection")
+	}
+	if err := ApplyOpenAPIResponseContractFile(gen.GetSpec(), cfg, filepath.Join(dir, "missing.json"), ""); err == nil {
+		t.Fatal("expected direct file helper missing file rejection")
+	}
+	// Dangling symlink pointing to non-contract target is allowed by validation.
+	if err := gen.ApplyResponseContractFile(cfg, contractPath, danglingSymlinkOut); err != nil {
+		t.Fatalf("expected dangling non-contract symlink validation to succeed: %v", err)
+	}
+	existingOut := filepath.Join(dir, "existing_out.json")
+	if err := os.WriteFile(existingOut, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := gen.ApplyResponseContractFile(cfg, contractPath, existingOut); err != nil {
+		t.Fatalf("ApplyResponseContractFile(existing non-alias) failed: %v", err)
 	}
 	if err := gen.ApplyResponseContractFile(cfg, contractPath, filepath.Join(dir, "out.json")); err != nil {
 		t.Fatalf("ApplyResponseContractFile failed: %v", err)
 	}
 	if got := gen.GetSpec().Paths["/health"].Get.Responses["200"].Description; got != "Healthy" {
 		t.Fatalf("description = %q, want Healthy", got)
+	}
+	// Direct file helper happy path.
+	if err := ApplyOpenAPIResponseContractFile(gen.GetSpec(), cfg, contractPath, filepath.Join(dir, "out2.json")); err != nil {
+		t.Fatalf("ApplyOpenAPIResponseContractFile failed: %v", err)
 	}
 }

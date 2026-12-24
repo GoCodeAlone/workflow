@@ -64,12 +64,18 @@ Other OpenAPI members are rejected, including references (`$ref`),
 (`oneOf`/`anyOf`/`allOf`) and `additionalProperties`. No references, includes
 or URLs are resolved. Duplicate JSON members, ambiguous route targets, unknown
 fields, null schemas and trailing JSON are rejected. Input must be one regular
-UTF-8 JSON file, at most 64 KiB with at most 32 nested value levels. The flag
-may be supplied once; its input and output cannot be the same file.
+UTF-8 JSON file (nonregular inputs such as directories or FIFOs are rejected
+without blocking), at most 64 KiB with at most 32 nested value levels. The flag
+may be supplied once; its input and output cannot alias the same file (including
+same path, hardlinks, or symlinks), and authored file output is published
+atomically via a sibling temporary file and rename.
 
 All declarations are validated before any are applied and before output is
-opened. Request schemas, other responses and operation metadata are preserved.
-Without the flag, the existing inference and encoding path is unchanged.
+published. Request schemas, other responses and operation metadata are
+preserved. Without `-response-contract`, the existing inference and encoding
+path for `GET`, `POST`, `PUT`, `DELETE`, and `PATCH` routes is unchanged;
+HTTP `OPTIONS` routes in pipeline and combined specs are now also emitted
+consistently (see below).
 
 ## Supported Entrypoints
 
@@ -77,17 +83,38 @@ Without the flag, the existing inference and encoding path is unchanged.
   `-format json` or `-format yaml`, writing to `-output <file>` or `stdout`,
   and with either `-include-schemas=true` (default) or `-include-schemas=false`.
 - **Go library (`module`):** Programmatic callers using `module.OpenAPIGenerator`
-  or `*module.OpenAPISpec` can call `(*module.OpenAPIGenerator).ApplyResponseContract`,
-  `(*module.OpenAPIGenerator).ApplyResponseContractFile`,
-  `module.ApplyOpenAPIResponseContract`, or `module.ApplyOpenAPIResponseContractFile`
-  after building the spec (and after `ApplySchemas`, if used).
+  can call `(*module.OpenAPIGenerator).ApplyResponseContract` or
+  `(*module.OpenAPIGenerator).ApplyResponseContractFile` after building the spec
+  (and after `ApplySchemas`, if used). These generator methods read any file
+  outside the lock, validate against a copy-on-write snapshot, and swap the
+  published spec under lock so concurrent `GetSpec()`, `ServeJSON`, and
+  `ServeYAML` readers remain race-free. Lower-level
+  `module.ApplyOpenAPIResponseContract` and
+  `module.ApplyOpenAPIResponseContractFile` mutate the caller's `*OpenAPISpec`
+  in place and require external synchronization if that pointer is shared across
+  goroutines.
 
 ## Compatibility & Intentional Boundaries
 
-- **Backwards compatible by default:** Omitting `-response-contract` produces
-  byte-for-byte identical JSON/YAML output to previous versions. Existing
-  workflow YAML configurations (`workflows.http.routes` and HTTP-triggered
-  `pipelines`) require no schema or syntax changes.
+- **Existing `GET`/`POST`/`PUT`/`DELETE`/`PATCH` no-flag output preserved:**
+  Omitting `-response-contract` keeps existing JSON/YAML output unchanged for
+  `GET`, `POST`, `PUT`, `DELETE`, and `PATCH` routes, and requires no workflow
+  YAML schema or syntax changes.
+- **Intentional `OPTIONS` behavior fix (affects no-flag output when `OPTIONS`
+  routes are present):** Previously, `OpenAPIGenerator.BuildSpec` recorded
+  `OPTIONS` operations for workflow routes, while `BuildSpecFromRoutes` and
+  `ApplySchemas` silently dropped `OPTIONS` when building pipeline or combined
+  specs (including `wfctl api extract` on configs with HTTP pipelines).
+  `OPTIONS` operations are now preserved consistently across `BuildSpec`,
+  `BuildSpecFromRoutes`, and `ApplySchemas`. Configs without HTTP `OPTIONS`
+  routes are unaffected; configs that define HTTP `OPTIONS` routes in pipelines
+  or combined workflow+pipeline specs will now emit those `options` operations
+  in extracted JSON/YAML specs even when `-response-contract` is omitted.
+- **Migration / versioning note for golden tests:** Because this is a bug fix
+  in default extraction rather than a schema-breaking change, existing workflow
+  configs need no edits; however, downstream snapshot or golden tests for
+  configs containing HTTP `OPTIONS` routes should be regenerated to include the
+  newly emitted `options` operations after upgrading.
 - **No implicit runtime filesystem loading:** The runtime `openapi.generator`
   module (`/api/openapi.json` and `/api/openapi.yaml`) and the read-only MCP
   `api_extract` tool do not implicitly read response-contract files from disk.

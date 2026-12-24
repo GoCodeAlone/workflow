@@ -440,6 +440,270 @@ func TestRunAPIExtractResponseContractNoFlagGolden(t *testing.T) {
 	}
 }
 
+func TestRunAPIExtractNoFlagMixedRoutesGoldenJSONAndYAML(t *testing.T) {
+	const mixedFixture = `workflows:
+  http:
+    routes:
+      - method: GET
+        path: /items
+        summary: List items
+      - method: OPTIONS
+        path: /items
+        summary: Preflight items
+pipelines:
+  create_item:
+    trigger:
+      type: http
+      config:
+        method: POST
+        path: /items
+    steps:
+      - name: reply
+        type: step.json_response
+        config:
+          status: 200
+          body:
+            id: "123"
+  preflight_widget:
+    trigger:
+      type: http
+      config:
+        method: OPTIONS
+        path: /widgets
+    steps:
+      - name: reply
+        type: step.json_response
+        config:
+          status: 200
+          body:
+            allow: "GET,POST,OPTIONS"
+`
+	const goldenJSON = `{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Workflow API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/items": {
+      "get": {
+        "summary": "List items",
+        "operationId": "getItems",
+        "tags": [
+          "http"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      },
+      "post": {
+        "summary": "POST /items (pipeline: create_item)",
+        "operationId": "postItems",
+        "tags": [
+          "pipelines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      },
+      "options": {
+        "summary": "Preflight items",
+        "operationId": "optionsItems",
+        "tags": [
+          "http"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/widgets": {
+      "options": {
+        "summary": "OPTIONS /widgets (pipeline: preflight_widget)",
+        "operationId": "optionsWidgets",
+        "tags": [
+          "pipelines"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allow": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    }
+  }
+}
+`
+	const goldenYAML = `openapi: 3.0.3
+info:
+  title: Workflow API
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      summary: List items
+      operationId: getItems
+      tags:
+        - http
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Bad request
+        "500":
+          description: Internal server error
+    post:
+      summary: 'POST /items (pipeline: create_item)'
+      operationId: postItems
+      tags:
+        - pipelines
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+        "400":
+          description: Bad request
+        "500":
+          description: Internal server error
+    options:
+      summary: Preflight items
+      operationId: optionsItems
+      tags:
+        - http
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Bad request
+        "500":
+          description: Internal server error
+  /widgets:
+    options:
+      summary: 'OPTIONS /widgets (pipeline: preflight_widget)'
+      operationId: optionsWidgets
+      tags:
+        - pipelines
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  allow:
+                    type: string
+        "400":
+          description: Bad request
+        "500":
+          description: Internal server error
+`
+	if actualJSON := string(responseContractRunWithFormat(t, mixedFixture, nil, "json", true)); actualJSON != goldenJSON {
+		t.Fatalf("mixed-route no-flag JSON golden mismatch:\ngot:\n%s\nwant:\n%s", actualJSON, goldenJSON)
+	}
+	if actualYAML := string(responseContractRunWithFormat(t, mixedFixture, nil, "yaml", true)); actualYAML != goldenYAML {
+		t.Fatalf("mixed-route no-flag YAML golden mismatch:\ngot:\n%s\nwant:\n%s", actualYAML, goldenYAML)
+	}
+}
+
 func TestRunAPIExtractResponseContractRejectsBeforeOutput(t *testing.T) {
 	valid := responseContractTestDocument("/fixtures/extract/early-error", "post", "200", responseContractSuccess)
 	for _, tc := range []struct {
@@ -518,16 +782,133 @@ func TestResponseContractValidationDoesNotPartiallyApply(t *testing.T) {
 }
 
 func TestRunAPIExtractResponseContractRejectsOutputAlias(t *testing.T) {
+	original := responseContractTestDocument("/fixtures/extract/early-error", "post", "200", responseContractSuccess)
+
+	t.Run("same_path", func(t *testing.T) {
+		dir := t.TempDir()
+		input := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
+		path := responseContractWrite(t, dir, "contract.json", original)
+		if err := runAPIExtract([]string{"-response-contract", path, "-output", path, input}); err == nil {
+			t.Fatal("input/output alias was accepted")
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(original, after) {
+			t.Fatal("input/output alias changed authored input")
+		}
+	})
+
+	t.Run("hardlink", func(t *testing.T) {
+		dir := t.TempDir()
+		input := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
+		contractPath := responseContractWrite(t, dir, "contract.json", original)
+		outputPath := filepath.Join(dir, "hardlink.json")
+		if err := os.Link(contractPath, outputPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := runAPIExtract([]string{"-response-contract", contractPath, "-output", outputPath, input}); err == nil {
+			t.Fatal("hardlink output alias was accepted")
+		}
+		after, err := os.ReadFile(contractPath)
+		if err != nil || !bytes.Equal(original, after) {
+			t.Fatal("hardlink output alias changed authored input")
+		}
+	})
+
+	t.Run("symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		input := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
+		contractPath := responseContractWrite(t, dir, "contract.json", original)
+		outputPath := filepath.Join(dir, "symlink.json")
+		if err := os.Symlink(contractPath, outputPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := runAPIExtract([]string{"-response-contract", contractPath, "-output", outputPath, input}); err == nil {
+			t.Fatal("symlink output alias was accepted")
+		}
+		after, err := os.ReadFile(contractPath)
+		if err != nil || !bytes.Equal(original, after) {
+			t.Fatal("symlink output alias changed authored input")
+		}
+	})
+
+	for _, tc := range []struct {
+		name        string
+		preexisting bool
+		replace     func(contractPath, outputPath string) error
+	}{
+		{
+			name: "replaced_with_symlink_between_validation_and_publish",
+			replace: func(contractPath, outputPath string) error {
+				return os.Symlink(contractPath, outputPath)
+			},
+		},
+		{
+			name: "replaced_with_hardlink_between_validation_and_publish",
+			replace: func(contractPath, outputPath string) error {
+				return os.Link(contractPath, outputPath)
+			},
+		},
+		{
+			name:        "existing_file_replaced_with_symlink_between_validation_and_publish",
+			preexisting: true,
+			replace: func(contractPath, outputPath string) error {
+				if err := os.Remove(outputPath); err != nil {
+					return err
+				}
+				return os.Symlink(contractPath, outputPath)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			input := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
+			contractPath := responseContractWrite(t, dir, "contract.json", original)
+			outputPath := filepath.Join(dir, "openapi.json")
+			if tc.preexisting {
+				responseContractWrite(t, dir, "openapi.json", []byte("prior output\n"))
+			}
+
+			oldHook := beforeAuthoredOutputPublish
+			beforeAuthoredOutputPublish = func(out string) error {
+				return tc.replace(contractPath, out)
+			}
+			t.Cleanup(func() { beforeAuthoredOutputPublish = oldHook })
+
+			if err := runAPIExtract([]string{"-response-contract", contractPath, "-output", outputPath, input}); err == nil {
+				t.Fatalf("expected deterministic replacement %s to be rejected", tc.name)
+			}
+			after, err := os.ReadFile(contractPath)
+			if err != nil || !bytes.Equal(original, after) {
+				t.Fatalf("authored contract was modified on %s", tc.name)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".wfctl-openapi-") {
+					t.Fatalf("leftover temp file after rejection: %s", e.Name())
+				}
+			}
+		})
+	}
+}
+
+func TestRunAPIExtractResponseContractUnsupportedFormatPreservesOutput(t *testing.T) {
 	dir := t.TempDir()
 	input := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
-	original := responseContractTestDocument("/fixtures/extract/early-error", "post", "200", responseContractSuccess)
-	path := responseContractWrite(t, dir, "contract.json", original)
-	if err := runAPIExtract([]string{"-response-contract", path, "-output", path, input}); err == nil {
-		t.Fatal("input/output alias was accepted")
+	contractPath := responseContractWrite(t, dir, "contract.json",
+		responseContractTestDocument("/fixtures/extract/early-error", "post", "200", responseContractSuccess))
+	outputPath := responseContractWrite(t, dir, "openapi.json", []byte("preserve\n"))
+	if err := runAPIExtract([]string{"-format", "xml", "-response-contract", contractPath, "-output", outputPath, input}); err == nil {
+		t.Fatal("expected unsupported format to fail")
 	}
-	after, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(original, after) {
-		t.Fatal("input/output alias changed authored input")
+	got, err := os.ReadFile(outputPath)
+	if err != nil || string(got) != "preserve\n" {
+		t.Fatalf("unsupported format modified existing output: %q err=%v", got, err)
+	}
+	if err := runAPIExtract([]string{"-response-contract", contractPath, "-output", filepath.Join(dir, "missing-dir", "openapi.json"), input}); err == nil {
+		t.Fatal("expected missing output directory to fail")
 	}
 }
 

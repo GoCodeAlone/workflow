@@ -138,12 +138,28 @@ Options:
 	}
 
 	if responseContract.seen {
-		if err := applyResponseContractFile(spec, cfg, responseContract.path, *output); err != nil {
+		contractInfo, err := applyResponseContractFileWithInfo(spec, cfg, responseContract.path, *output)
+		if err != nil {
 			return err
 		}
+		encoded, err := encodeOpenAPISpec(spec, *format)
+		if err != nil {
+			return err
+		}
+		if *output != "" {
+			if err := publishAuthoredOpenAPIOutput(*output, encoded, contractInfo); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "OpenAPI spec written to %s\n", *output)
+			return nil
+		}
+		if _, err := os.Stdout.Write(encoded); err != nil {
+			return fmt.Errorf("failed to write spec to stdout: %w", err)
+		}
+		return nil
 	}
 
-	// Determine output writer
+	// Determine output writer (legacy no-flag path unchanged)
 	var w *os.File
 	if *output != "" {
 		f, err := os.Create(*output)
