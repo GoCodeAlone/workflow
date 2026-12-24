@@ -31,6 +31,14 @@ Configs that still reference the legacy types now fail to load with an actionabl
   the stable service. The legacy `BlueGreenDriver` names remain available for
   existing providers and `step.deploy_blue_green` configs.
 
+### Changed
+
+- Upgrade the SQLite driver from `modernc.org/sqlite` v1.53.0 to v1.64.0.
+  Previously ignored shorthand DSN settings now take effect, including WAL
+  and busy timeout; lock-blocked terminal calls honor cancellation, and empty
+  BLOBs remain distinct from NULL. See the [SQLite driver migration guide](docs/migrations/2026-12-24-sqlite-driver-1.64.md)
+  for existing-file, backup, and downstream compatibility guidance.
+
 ### Fixed
 
 - Plugin-owned top-level wfctl commands now resolve project-local installs from
