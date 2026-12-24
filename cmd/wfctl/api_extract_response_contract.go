@@ -76,12 +76,15 @@ func encodeOpenAPISpec(spec *module.OpenAPISpec, format string) ([]byte, error) 
 	return buf.Bytes(), nil
 }
 
-// publishAuthoredOpenAPIOutput writes encoded bytes via a sibling temporary
-// file and atomic rename while verifying immediately before rename that
-// outputPath does not alias the authored contract file identified by
-// contractInfo. Because rename replaces the directory entry rather than
-// truncating or following an existing symlink or hardlink inode, the authored
-// contract cannot be clobbered even under concurrent path replacement.
+// publishAuthoredOpenAPIOutput writes encoded bytes via a private (0600,
+// subject to process umask) sibling temporary file and atomic rename while
+// verifying immediately before rename that outputPath does not alias the
+// authored contract file identified by contractInfo. Preserving the private
+// temporary file mode ensures authored output never widens permissions on an
+// existing file or ignores a restrictive process umask. Because rename replaces
+// the directory entry rather than truncating or following an existing symlink
+// or hardlink inode, the authored contract cannot be clobbered even under
+// concurrent path replacement.
 func publishAuthoredOpenAPIOutput(outputPath string, encoded []byte, contractInfo os.FileInfo) error {
 	dir := filepath.Dir(outputPath)
 	tmp, err := os.CreateTemp(dir, ".wfctl-openapi-*.tmp")
@@ -98,10 +101,6 @@ func publishAuthoredOpenAPIOutput(outputPath string, encoded []byte, contractInf
 	if _, err := tmp.Write(encoded); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("failed to write output file: %w", err)
-	}
-	if err := tmp.Chmod(0644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("failed to chmod output file: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()

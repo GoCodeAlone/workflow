@@ -68,7 +68,9 @@ UTF-8 JSON file (nonregular inputs such as directories or FIFOs are rejected
 without blocking), at most 64 KiB with at most 32 nested value levels. The flag
 may be supplied once; its input and output cannot alias the same file (including
 same path, hardlinks, or symlinks), and authored file output is published
-atomically via a sibling temporary file and rename.
+atomically via a private (`0600`, subject to the process umask) sibling
+temporary file and rename so permissions are never widened on existing files or
+under restrictive umasks.
 
 All declarations are validated before any are applied and before output is
 published. Request schemas, other responses and operation metadata are
