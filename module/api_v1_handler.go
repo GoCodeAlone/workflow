@@ -1087,15 +1087,76 @@ func (h *V1APIHandler) exportWorkflow(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
+	var workspace *os.Root
+	if wf.WorkspaceDir != "" {
+		workspace, err = h.openExportWorkspace(wf.WorkspaceDir)
+		if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "export requires a dedicated workspace within the allowed data directory"})
+			return
+		}
+		defer workspace.Close()
+	}
+
 	filename := wf.Slug + ".tar.gz"
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 
-	if err := bundle.Export(wf.ConfigYAML, wf.WorkspaceDir, w); err != nil {
-		// Headers already sent, best effort error
-		http.Error(w, fmt.Sprintf("export failed: %v", err), http.StatusInternalServerError)
+	if err := bundle.ExportRoot(wf.ConfigYAML, workspace, w); err != nil {
+		// Do not reveal resolved paths or other filesystem details to clients.
+		w.Header().Del("Content-Disposition")
+		http.Error(w, "export failed", http.StatusInternalServerError)
 		return
 	}
+}
+
+// openExportWorkspace anchors the stored workspace to the configured data
+// directory (or the path-loader's default working directory). Each directory
+// is opened and verified against its lstat identity, so a changed symlink
+// cannot redirect the export to a different workspace, even within dataDir.
+func (h *V1APIHandler) openExportWorkspace(workspace string) (*os.Root, error) {
+	base := h.dataDir
+	if base == "" {
+		base = "."
+	}
+	absBase, err := filepath.Abs(base)
+	if err != nil {
+		return nil, err
+	}
+	absWorkspace, err := filepath.Abs(workspace)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(absBase, absWorkspace)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." || strings.EqualFold(rel, "workspaces") {
+		return nil, fmt.Errorf("invalid export workspace")
+	}
+	root, err := os.OpenRoot(absBase)
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			root.Close()
+			return nil, fmt.Errorf("invalid export workspace directory")
+		}
+		info, err := root.Lstat(part)
+		if err != nil || !info.IsDir() {
+			root.Close()
+			return nil, fmt.Errorf("invalid export workspace directory")
+		}
+		child, err := root.OpenRoot(part)
+		root.Close()
+		if err != nil {
+			return nil, err
+		}
+		actual, err := child.Stat(".")
+		if err != nil || !actual.IsDir() || !os.SameFile(info, actual) {
+			child.Close()
+			return nil, fmt.Errorf("export workspace changed")
+		}
+		root = child
+	}
+	return root, nil
 }
 
 func (h *V1APIHandler) importWorkflow(w http.ResponseWriter, r *http.Request) {
