@@ -263,6 +263,120 @@ func TestHTTPTrigger_IncludeRawBodyExposesWebhookPayload(t *testing.T) {
 	}
 }
 
+func TestHTTPTrigger_RawRequestSourceCustody(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		raw        string
+		nilBody    bool
+		parsed     bool
+		signatures bool
+		optIn      bool
+	}{
+		{name: "exact JSON and signed headers", raw: " { \"id\": \"evt_test\" }\n", parsed: true, signatures: true, optIn: true},
+		{name: "empty body and absent headers", optIn: true},
+		{name: "nil body and absent headers", nilBody: true, optIn: true},
+		{name: "non-JSON body with signature", raw: "opaque signed data\n", signatures: true, optIn: true},
+		{name: "non-opt-in keeps parameter behavior", raw: `{"id":"evt_test"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := NewMockApplication()
+			router := NewStandardHTTPRouter("source-custody-router")
+			engine := NewMockWorkflowEngine()
+			if err := app.RegisterService("httpRouter", router); err != nil {
+				t.Fatal(err)
+			}
+			if err := app.RegisterService("workflowEngine", engine); err != nil {
+				t.Fatal(err)
+			}
+			trigger := NewHTTPTrigger()
+			// All three parameter sources collide with request-owned fields.
+			cfg := map[string]any{"routes": []any{map[string]any{
+				"path": "/webhook/{request_body}", "method": "POST", "workflow": "pipeline:test", "action": "execute",
+				"include_raw_body": tc.optIn,
+				"params": map[string]any{
+					"request_body": "static-body", "request_method": "DELETE", "request_uri": "/static",
+					"method": "DELETE", "path": "/static", "body": "static-json",
+					"Stripe-Signature": "static-signature", "STRIPE-SIGNATURE": "static-uppercase",
+					"stripe_signature": "static-signature", "webhook_signature": "static-signature",
+					"Paypal-Transmission-Sig": "static-paypal", "paypal_transmission_sig": "static-paypal",
+					"paypal_transmission_time": "static-time", "unrelated": "static-ok",
+				},
+			}}}
+			if err := trigger.Configure(app, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if err := trigger.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if err := router.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			defer trigger.Stop(context.Background())
+			defer router.Stop(context.Background())
+			req := httptest.NewRequest(http.MethodPost,
+				"/webhook/path-spoof?request_body=query-body&request_method=PATCH&request_uri=%2Fquery&body=query-json&stripe_signature=query-signature&paypal_auth_algo=query-algo",
+				strings.NewReader(tc.raw))
+			if tc.nilBody {
+				req.Body = nil
+			}
+			if tc.signatures {
+				req.Header.Set("Stripe-Signature", "actual-stripe")
+				req.Header.Set("Paypal-Transmission-Sig", "actual-paypal")
+			}
+			req.Header.Set("X-Unrelated-Secret", "not-a-pipeline-field")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != http.StatusAccepted || len(engine.triggeredWorkflows) != 1 {
+				t.Fatalf("registered route status=%d invocations=%d", w.Code, len(engine.triggeredWorkflows))
+			}
+			data := engine.triggeredWorkflows[0].Data
+			if data["unrelated"] != "static-ok" {
+				t.Fatal("unrelated parameter lost")
+			}
+			if _, ok := data["X-Unrelated-Secret"]; ok {
+				t.Fatal("unexpected blanket header exposure")
+			}
+			if !tc.optIn {
+				if data["request_body"] != "static-body" || data["request_method"] != "DELETE" || data["body"] != "static-json" {
+					t.Fatal("ordinary non-raw route parameter semantics changed")
+				}
+				return
+			}
+			for key, want := range map[string]string{"request_body": tc.raw, "request_method": http.MethodPost, "request_uri": req.URL.RequestURI(), "method": http.MethodPost, "path": req.URL.Path} {
+				if got := data[key]; got != want {
+					t.Errorf("owned %s=%#v want %q", key, got, want)
+				}
+			}
+			if tc.parsed {
+				if got, ok := data["body"].(map[string]any); !ok || got["id"] != "evt_test" {
+					t.Errorf("parsed actual body=%#v", data["body"])
+				}
+			} else if _, ok := data["body"]; ok {
+				t.Error("absent/invalid JSON became parameter-supplied body")
+			}
+			for _, field := range []string{"Stripe-Signature", "stripe_signature", "webhook_signature", "Paypal-Transmission-Sig", "paypal_transmission_sig"} {
+				value, exists := data[field]
+				if tc.signatures {
+					want := "actual-stripe"
+					if strings.Contains(strings.ToLower(field), "paypal") {
+						want = "actual-paypal"
+					}
+					if value != want {
+						t.Errorf("%s=%v, want actual header", field, value)
+					}
+				} else if exists {
+					t.Errorf("absent genuine %s became parameter-supplied signature", field)
+				}
+			}
+			for _, field := range []string{"STRIPE-SIGNATURE", "paypal_transmission_time", "paypal_auth_algo"} {
+				if _, ok := data[field]; ok {
+					t.Errorf("spoofed alias %s survived", field)
+				}
+			}
+		})
+	}
+}
+
 func TestHTTPTrigger_RawBodyAbsentByDefault(t *testing.T) {
 	app := NewMockApplication()
 	router := NewMockHTTPRouter("test-router")
