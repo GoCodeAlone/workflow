@@ -3,36 +3,26 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
-	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Test the real migration and the real PostgreSQL store in an isolated schema.
-// It uses the existing explicit PG_URL integration fixture convention.
+// Uses PG_URL or POSTGRES_TEST_URL integration fixture convention.
 func TestPGAuditTenantScopeMigrationAndQueries(t *testing.T) {
-	base := newTestPGPool(t)
+	schemaDSN, _, _ := openIsolatedPGSchemaDSN(t, "audit_scope")
 	ctx := context.Background()
-	schema := "audit_scope_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	quoted := pgx.Identifier{schema}.Sanitize()
-	if _, err := base.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := base.Exec(ctx, "DROP SCHEMA "+quoted+" CASCADE"); err != nil {
-			t.Errorf("clean isolated schema: %v", err)
-		}
-	})
-	cfg, err := pgxpool.ParseConfig(os.Getenv("PG_URL"))
+
+	cfg, err := pgxpool.ParseConfig(schemaDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.MaxConns = 1
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -159,32 +149,36 @@ func TestPGAuditTenantScopeMigrationAndQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertScope(gone, nil)
-	for _, tc := range []struct {
-		company  uuid.UUID
-		expected []string
-	}{
-		{a, []string{"old-company-a", "new-company-a"}},
-		{b, []string{"old-company-b", "new-company-b", "new-after-move"}},
-		{org, []string{"old-org", "new-org", "new-project", "new-workflow"}},
-	} {
-		got, err := audit.Query(ctx, AuditFilter{CompanyID: &tc.company})
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := map[string]bool{}
-		for _, action := range tc.expected {
-			want[action] = true
-		}
-		if len(got) != len(want) {
-			t.Fatalf("wrong scope row count: got %d want %d", len(got), len(want))
-		}
-		for _, e := range got {
-			assertScope(e, &tc.company)
-			if !want[e.Action] {
-				t.Errorf("unexpected scoped audit action %s", e.Action)
+	verifyTenantSlices := func(t *testing.T, s AuditStore) {
+		t.Helper()
+		for _, tc := range []struct {
+			company  uuid.UUID
+			expected []string
+		}{
+			{a, []string{"old-company-a", "new-company-a"}},
+			{b, []string{"old-company-b", "new-company-b", "new-after-move"}},
+			{org, []string{"old-org", "new-org", "new-project", "new-workflow"}},
+		} {
+			got, err := s.Query(ctx, AuditFilter{CompanyID: &tc.company})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]bool{}
+			for _, action := range tc.expected {
+				want[action] = true
+			}
+			if len(got) != len(want) {
+				t.Fatalf("wrong scope row count for %s: got %d want %d", tc.company, len(got), len(want))
+			}
+			for _, e := range got {
+				assertScope(e, &tc.company)
+				if !want[e.Action] {
+					t.Errorf("unexpected scoped audit action %s", e.Action)
+				}
 			}
 		}
 	}
+	verifyTenantSlices(t, audit)
 	// A writer still using the old INSERT shape during upgrade must remain
 	// compatible; its missing scope must not become visible to any tenant.
 	exec("INSERT INTO audit_log(action,resource_type,resource_id) VALUES('old-writer-after-upgrade','company',$1)", a)
@@ -209,5 +203,125 @@ func TestPGAuditTenantScopeMigrationAndQueries(t *testing.T) {
 	all, err = audit.Query(ctx, AuditFilter{})
 	if err != nil || len(all) != len(legacy)+len(fresh)+3 {
 		t.Fatalf("internal unscoped query lost rows: rows=%d err=%v", len(all), err)
+	}
+
+	// Simulate server restart: close the original pool, rerun migrations on a
+	// fresh connection, reopen PGStore with a multi-connection pool, and verify
+	// all historical, moved, deleted-tenant, and old-writer invariants hold.
+	pool.Close()
+	migrateIsolatedPGSchema(t, schemaDSN)
+	restarted, err := NewPGStore(ctx, PGConfig{URL: schemaDSN, MaxConns: 8})
+	if err != nil {
+		t.Fatalf("reopen PGStore after restart: %v", err)
+	}
+	defer restarted.Close()
+
+	verifyTenantSlices(t, restarted.Audit())
+	oldWriterAfterRestart, err := restarted.Audit().Query(ctx, AuditFilter{CompanyID: &a, Action: "old-writer-after-upgrade"})
+	if err != nil || len(oldWriterAfterRestart) != 0 {
+		t.Fatalf("old writer leaked after restart: rows=%d err=%v", len(oldWriterAfterRestart), err)
+	}
+	allAfterRestart, err := restarted.Audit().Query(ctx, AuditFilter{})
+	if err != nil || len(allAfterRestart) != len(legacy)+len(fresh)+3 {
+		t.Fatalf("unscoped query after restart: rows=%d err=%v", len(allAfterRestart), err)
+	}
+}
+
+// Exercise concurrent audit writes alongside live project reassignment on a
+// real multi-connection PostgreSQL pool. Each written entry must atomically
+// capture either the old or new authoritative owner (never cross-tenant to an
+// unrelated company, never corrupted, and never racing).
+func TestPGAuditConcurrentWriteDuringAncestryMove(t *testing.T) {
+	schemaDSN, _, _ := openIsolatedPGSchemaDSN(t, "audit_move_race")
+	migrateIsolatedPGSchema(t, schemaDSN)
+
+	ctx := context.Background()
+	pg, err := NewPGStore(ctx, PGConfig{URL: schemaDSN, MaxConns: 8})
+	if err != nil {
+		t.Fatalf("NewPGStore: %v", err)
+	}
+	t.Cleanup(pg.Close)
+
+	user, compA, compB, compC, proj, wf := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := pg.Users().Create(ctx, &User{ID: user, Email: "move-" + user.String() + "@example.invalid", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*Company{
+		{ID: compA, Name: "A", Slug: "a-" + compA.String()[:8], OwnerID: user},
+		{ID: compB, Name: "B", Slug: "b-" + compB.String()[:8], OwnerID: user},
+		{ID: compC, Name: "C", Slug: "c-" + compC.String()[:8], OwnerID: user},
+	} {
+		if err := pg.Companies().Create(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pg.Projects().Create(ctx, &Project{ID: proj, CompanyID: compA, Name: "P", Slug: "p-" + proj.String()[:8]}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.Workflows().Create(ctx, &WorkflowRecord{
+		ID: wf, ProjectID: proj, Name: "W", Slug: "w-" + wf.String()[:8],
+		ConfigYAML: "{}", Status: WorkflowStatusDraft, CreatedBy: user, UpdatedBy: user,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	const writers = 16
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errCh := make(chan error, writers+2)
+
+	for i := range writers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			e := &AuditEntry{
+				CompanyID:    &compC, // spoofed unrelated tenant must always be ignored
+				UserID:       &user,
+				Action:       fmt.Sprintf("wf-move-race-%d", idx),
+				ResourceType: "workflow",
+				ResourceID:   &wf,
+			}
+			if err := pg.Audit().Record(ctx, e); err != nil {
+				errCh <- err
+				return
+			}
+			if e.CompanyID == nil || (*e.CompanyID != compA && *e.CompanyID != compB) {
+				errCh <- fmt.Errorf("entry %s derived invalid scope %v (want %s or %s)", e.Action, e.CompanyID, compA, compB)
+			}
+		}(i)
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		if _, err := pg.Pool().Exec(ctx, "UPDATE projects SET company_id=$1 WHERE id=$2", compB, proj); err != nil {
+			errCh <- err
+		}
+	}()
+
+	close(start)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Error(err)
+	}
+
+	// Unrelated company C must never observe any of these entries.
+	gotC, err := pg.Audit().Query(ctx, AuditFilter{CompanyID: &compC})
+	if err != nil || len(gotC) != 0 {
+		t.Fatalf("unrelated tenant C saw %d rows (err=%v)", len(gotC), err)
+	}
+	gotA, err := pg.Audit().Query(ctx, AuditFilter{CompanyID: &compA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotB, err := pg.Audit().Query(ctx, AuditFilter{CompanyID: &compB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotA)+len(gotB) != writers {
+		t.Fatalf("total scoped entries across A(%d) and B(%d) = %d, want %d", len(gotA), len(gotB), len(gotA)+len(gotB), writers)
 	}
 }
