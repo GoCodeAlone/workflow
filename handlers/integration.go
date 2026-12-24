@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/GoCodeAlone/modular"
+	"github.com/GoCodeAlone/workflow/interfaces"
 	"github.com/GoCodeAlone/workflow/module"
 )
 
@@ -452,90 +454,12 @@ func (h *IntegrationWorkflowHandler) ExecuteIntegrationWorkflow(
 	return results, nil
 }
 
-// ExecuteWorkflow executes a workflow with the given action and input data
-func (h *IntegrationWorkflowHandler) ExecuteWorkflow(ctx context.Context, workflowType string, action string, data map[string]any) (map[string]any, error) {
-	// For integration workflows, the action should specify which workflow to run
-	// Find the integration registry
-	registryName := action
-	// If the action contains a colon, it specifies registry:workflow
-	if parts := strings.Split(action, ":"); len(parts) > 1 {
-		registryName = parts[0]
-		action = parts[1]
-	}
-
-	// Get the registry from the service registry
-	appHelper := GetServiceHelper(ctx.Value(applicationContextKey).(modular.Application))
-	registrySvc := appHelper.Service(registryName)
-	if registrySvc == nil {
-		return nil, fmt.Errorf("integration registry '%s' not found", registryName)
-	}
-
-	registry, ok := registrySvc.(module.IntegrationRegistry)
-	if !ok {
-		return nil, fmt.Errorf("service '%s' is not an IntegrationRegistry", registryName)
-	}
-
-	// Parse steps from the data if provided
-	var steps []IntegrationStep
-	if stepsData, ok := data["steps"].([]any); ok {
-		for i, stepData := range stepsData {
-			stepMap, ok := stepData.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("invalid step data at index %d", i)
-			}
-
-			step := IntegrationStep{
-				Name:       fmt.Sprintf("%s-%d", action, i),
-				RetryCount: 0,
-				RetryDelay: "1s",
-			}
-			if connectorVal, ok := stepMap["connector"].(string); ok {
-				step.Connector = connectorVal
-			}
-			if actionVal, ok := stepMap["action"].(string); ok {
-				step.Action = actionVal
-			}
-
-			// Extract optional fields if present
-			if input, ok := stepMap["input"].(map[string]any); ok {
-				step.Input = input
-			}
-			if transform, ok := stepMap["transform"].(string); ok {
-				step.Transform = transform
-			}
-			if onSuccess, ok := stepMap["onSuccess"].(string); ok {
-				step.OnSuccess = onSuccess
-			}
-			if onError, ok := stepMap["onError"].(string); ok {
-				step.OnError = onError
-			}
-			if retryCount, ok := stepMap["retryCount"].(float64); ok {
-				step.RetryCount = int(retryCount)
-			}
-			if retryDelay, ok := stepMap["retryDelay"].(string); ok {
-				step.RetryDelay = retryDelay
-			}
-
-			steps = append(steps, step)
-		}
-	} else if action != "" {
-		// Create a single step based on action
-		connector, ok := data["connector"].(string)
-		if !ok {
-			return nil, fmt.Errorf("connector not specified")
-		}
-
-		step := IntegrationStep{
-			Name:      "step-0",
-			Connector: connector,
-			Action:    action,
-			Input:     data,
-		}
-		steps = append(steps, step)
-	} else {
-		return nil, fmt.Errorf("no steps provided and no action specified")
-	}
-
-	// Execute the integration workflow with the steps
-	return h.ExecuteIntegrationWorkflow(ctx, registry, steps, data)
+// ExecuteWorkflow is the engine's generic event/trigger dispatch boundary.
+// Runtime data is not a trusted integration plan. ConfigureWorkflow registers
+// and validates authored connectors/steps but does not retain executable plans;
+// never recover a connector, action, SQL, or steps from this input map. In-process
+// callers with an explicitly authored plan use ExecuteIntegrationWorkflow;
+// declarative applications use the normal pipeline steps and bound parameters.
+func (h *IntegrationWorkflowHandler) ExecuteWorkflow(_ context.Context, _, _ string, _ map[string]any) (map[string]any, error) {
+	return nil, interfaces.NewValidationError("legacy integration runtime dispatch requires an authored pipeline or explicit Go integration plan", http.StatusBadRequest)
 }

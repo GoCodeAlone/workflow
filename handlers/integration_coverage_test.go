@@ -3,12 +3,14 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/GoCodeAlone/modular"
+	"github.com/GoCodeAlone/workflow/interfaces"
 	"github.com/GoCodeAlone/workflow/mock"
 	"github.com/GoCodeAlone/workflow/module"
 )
@@ -986,191 +988,47 @@ func TestExecuteIntegrationWorkflow_MultiStepWithMock(t *testing.T) {
 	}
 }
 
-// --- ExecuteWorkflow Tests ---
-
-func TestExecuteWorkflow_WithSteps(t *testing.T) {
+// --- Runtime dispatch boundary ---
+//
+// The removed legacy decoder accepted code-like controls from event data.
+// Keep negative coverage of each former dispatch shape, including a seeded
+// internal application context. Positive typed-step behavior is covered above.
+func TestExecuteWorkflow_RejectsRuntimeDefinitions(t *testing.T) {
 	h := NewIntegrationWorkflowHandler()
 	app := newMockApp()
 	registry := module.NewIntegrationRegistry("test-registry")
 	app.services["test-registry"] = registry
-
-	conn := &controllableMockConnector{
-		name:      "test-conn",
-		connected: true,
-	}
-	registry.RegisterConnector(conn)
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	data := map[string]any{
-		"steps": []any{
-			map[string]any{
-				"connector": "test-conn",
-				"action":    "do-something",
-				"input":     map[string]any{"key": "val"},
-			},
-		},
-	}
-
-	result, err := h.ExecuteWorkflow(ctx, "integration", "test-registry", data)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil result")
-	}
-}
-
-func TestExecuteWorkflow_SingleStepFromAction(t *testing.T) {
-	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
-	registry := module.NewIntegrationRegistry("test-registry")
-	app.services["test-registry"] = registry
-
-	conn := &controllableMockConnector{
-		name:      "my-conn",
-		connected: true,
-	}
-	registry.RegisterConnector(conn)
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	data := map[string]any{
-		"connector": "my-conn",
-	}
-
-	result, err := h.ExecuteWorkflow(ctx, "integration", "test-registry:do-action", data)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil result")
-	}
-}
-
-func TestExecuteWorkflow_RegistryNotFound(t *testing.T) {
-	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	_, err := h.ExecuteWorkflow(ctx, "integration", "missing-registry", map[string]any{})
-	if err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Fatalf("expected registry not found error, got: %v", err)
-	}
-}
-
-func TestExecuteWorkflow_NotIntegrationRegistry(t *testing.T) {
-	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
 	app.services["bad-svc"] = "not-a-registry"
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	_, err := h.ExecuteWorkflow(ctx, "integration", "bad-svc", map[string]any{})
-	if err == nil || !strings.Contains(err.Error(), "is not an IntegrationRegistry") {
-		t.Fatalf("expected not IntegrationRegistry error, got: %v", err)
-	}
-}
-
-func TestExecuteWorkflow_NoStepsNoAction(t *testing.T) {
-	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
-	registry := module.NewIntegrationRegistry("test-registry")
-	app.services["test-registry"] = registry
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	// action is the same as registryName when no colon, so action becomes ""
-	// after splitting. But here action == registryName == "test-registry" (no colon),
-	// so action remains "test-registry" and there are no steps... it would try single step path
-	// which needs "connector" in data. Let's test the "no steps and no action" path differently.
-	// We need the colon-split to produce an empty action.
-	_, err := h.ExecuteWorkflow(ctx, "integration", "test-registry:", map[string]any{})
-	if err == nil || !strings.Contains(err.Error(), "no steps provided and no action specified") {
-		t.Fatalf("expected no steps/action error, got: %v", err)
-	}
-}
-
-func TestExecuteWorkflow_MissingConnectorInSingleStep(t *testing.T) {
-	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
-	registry := module.NewIntegrationRegistry("test-registry")
-	app.services["test-registry"] = registry
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	data := map[string]any{
-		// No "connector" key
-	}
-
-	_, err := h.ExecuteWorkflow(ctx, "integration", "test-registry:action", data)
-	if err == nil || !strings.Contains(err.Error(), "connector not specified") {
-		t.Fatalf("expected connector not specified error, got: %v", err)
-	}
-}
-
-func TestExecuteWorkflow_StepsWithOptionalFields(t *testing.T) {
-	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
-	registry := module.NewIntegrationRegistry("test-registry")
-	app.services["test-registry"] = registry
-
-	conn := &controllableMockConnector{
-		name:      "test-conn",
-		connected: true,
-	}
-	registry.RegisterConnector(conn)
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	data := map[string]any{
-		"steps": []any{
-			map[string]any{
-				"connector":  "test-conn",
-				"action":     "do-something",
-				"input":      map[string]any{"key": "val"},
-				"transform":  "jq .data",
-				"onSuccess":  "next",
-				"onError":    "handle",
-				"retryCount": float64(3),
-				"retryDelay": "2s",
-			},
+	calls := 0
+	registry.RegisterConnector(&controllableMockConnector{
+		name: "test-conn", connected: true,
+		executeFn: func(context.Context, string, map[string]any) (map[string]any, error) {
+			calls++
+			return map[string]any{}, nil
 		},
-	}
-
-	result, err := h.ExecuteWorkflow(ctx, "integration", "test-registry", data)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil result")
-	}
-}
-
-func TestExecuteWorkflow_ColonSeparatedAction(t *testing.T) {
-	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
-	registry := module.NewIntegrationRegistry("my-registry")
-	app.services["my-registry"] = registry
-
-	conn := &controllableMockConnector{
-		name:      "conn1",
-		connected: true,
-	}
-	registry.RegisterConnector(conn)
-
+	})
 	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	data := map[string]any{
-		"connector": "conn1",
-	}
-
-	result, err := h.ExecuteWorkflow(ctx, "integration", "my-registry:some-action", data)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil result")
+	for _, tc := range []struct {
+		name, action string
+		data         map[string]any
+	}{
+		{"steps", "test-registry", map[string]any{"steps": []any{map[string]any{"connector": "test-conn", "action": "do-something", "input": map[string]any{"key": "val"}}}}},
+		{"single action", "test-registry:do-action", map[string]any{"connector": "test-conn"}},
+		{"missing registry", "missing-registry", map[string]any{}},
+		{"non-registry", "bad-svc", map[string]any{}},
+		{"missing steps and action", "test-registry:", map[string]any{}},
+		{"missing connector", "test-registry:action", map[string]any{}},
+		{"optional controls", "test-registry", map[string]any{"steps": []any{map[string]any{
+			"connector": "test-conn", "action": "do-something", "input": map[string]any{"key": "val"},
+			"transform": "jq .data", "onSuccess": "next", "onError": "handle", "retryCount": float64(3), "retryDelay": "2s",
+		}}}},
+		{"colon action", "test-registry:another-action", map[string]any{"connector": "test-conn"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := h.ExecuteWorkflow(ctx, "integration", tc.action, tc.data)
+			if result != nil || !interfaces.IsValidationError(err) || interfaces.ValidationErrorStatus(err) != http.StatusBadRequest || calls != 0 {
+				t.Fatalf("runtime dispatch opened a connector or was not safely refused: calls=%d result=%v err=%v", calls, result, err)
+			}
+		})
 	}
 }
