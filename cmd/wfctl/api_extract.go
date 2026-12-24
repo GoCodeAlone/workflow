@@ -60,6 +60,8 @@ func runAPIExtract(args []string) error {
 	fs.Var(&servers, "server", "Server URL to include (repeatable)")
 	output := fs.String("output", "", "Write to file instead of stdout")
 	includeSchemas := fs.Bool("include-schemas", true, "Attempt to infer request/response schemas from step types")
+	var responseContract responseContractFlag
+	fs.Var(&responseContract, "response-contract", "Read an authored OpenAPI response subset from a JSON file")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: wfctl api extract [options] <config.yaml>
 
@@ -69,6 +71,7 @@ of all HTTP endpoints defined in the config.
 Examples:
   wfctl api extract config.yaml
   wfctl api extract -format yaml -output openapi.yaml config.yaml
+  wfctl api extract -response-contract responses.json -output openapi.json config.yaml
   wfctl api extract -title "My API" -version "2.0.0" config.yaml
   wfctl api extract -server https://api.example.com config.yaml
 
@@ -134,7 +137,29 @@ Options:
 		}
 	}
 
-	// Determine output writer
+	if responseContract.seen {
+		contractInfo, err := applyResponseContractFileWithInfo(spec, cfg, responseContract.path, *output)
+		if err != nil {
+			return err
+		}
+		encoded, err := encodeOpenAPISpec(spec, *format)
+		if err != nil {
+			return err
+		}
+		if *output != "" {
+			if err := publishAuthoredOpenAPIOutput(*output, encoded, contractInfo); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "OpenAPI spec written to %s\n", *output)
+			return nil
+		}
+		if _, err := os.Stdout.Write(encoded); err != nil {
+			return fmt.Errorf("failed to write spec to stdout: %w", err)
+		}
+		return nil
+	}
+
+	// Determine output writer (legacy no-flag path unchanged)
 	var w *os.File
 	if *output != "" {
 		f, err := os.Create(*output)

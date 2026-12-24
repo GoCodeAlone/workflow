@@ -534,6 +534,8 @@ func (g *OpenAPIGenerator) BuildSpecFromRoutes(routes []RouteDefinition) {
 			pathItem.Delete = op
 		case "patch":
 			pathItem.Patch = op
+		case "options":
+			pathItem.Options = op
 		}
 	}
 
@@ -649,6 +651,8 @@ func (g *OpenAPIGenerator) ApplySchemas() {
 			op = pathItem.Delete
 		case "patch":
 			op = pathItem.Patch
+		case "options":
+			op = pathItem.Options
 		}
 		if op == nil {
 			continue

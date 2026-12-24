@@ -2827,12 +2827,14 @@ wfctl api extract [options] <config.yaml>
 | `-server` | _(none)_ | Server URL to include (repeatable) |
 | `-output` | _(stdout)_ | Write to file instead of stdout |
 | `-include-schemas` | `true` | Infer request/response schemas from step types |
+| `-response-contract` | _(none)_ | Path to an authored OpenAPI 3.0.3 response subset JSON file (see [API_EXTRACT_RESPONSE_CONTRACT.md](API_EXTRACT_RESPONSE_CONTRACT.md) for contract rules, private `0600` output mode, copy-on-write Go APIs, and the `OPTIONS` route compatibility note) |
 
 **Examples:**
 
 ```bash
 wfctl api extract config.yaml
 wfctl api extract -format yaml -output openapi.yaml config.yaml
+wfctl api extract -response-contract responses.json -output openapi.json config.yaml
 wfctl api extract -title "My API" -version "2.0.0" config.yaml
 wfctl api extract -server https://api.example.com config.yaml
 ```
