@@ -512,15 +512,16 @@ func installPluginFromManifest(dataDir, pluginName string, manifest *RegistryMan
 		fmt.Fprintf(os.Stderr, "warning: could not normalize binary name: %v\n", err)
 	}
 
-	// Write plugin.json from the registry manifest. This keeps the installed
-	// version metadata in sync with the manifest. If the tarball already
-	// extracted a plugin.json, this overwrites it with the registry version.
-	// Failure is a hard error: continuing with an archive-supplied plugin.json
-	// could silently drop registry-only metadata (capabilities, CLI commands,
-	// build hooks) and would let the archive version bypass verifyInstalledVersion.
+	// Reconcile the installed plugin.json: when the verified archive contains a
+	// plugin.json, preserve its validated runtime metadata (iacServices,
+	// iacStateBackends, minEngineVersion, configSchema, etc.) while explicitly
+	// reconciling catalog-only metadata (CLI commands, build hooks, secrets/config)
+	// and failing closed on identity, version, or schema conflicts. Legacy
+	// archives without a plugin.json safely fall back to writing the catalog
+	// manifest.
 	pluginJSONPath := filepath.Join(stagingDir, "plugin.json")
-	if writeErr := writeInstalledManifest(pluginJSONPath, manifest); writeErr != nil {
-		return fmt.Errorf("write plugin.json: %w", writeErr)
+	if writeErr := reconcileInstalledManifest(pluginJSONPath, pluginName, manifest); writeErr != nil {
+		return fmt.Errorf("reconcile plugin.json: %w", writeErr)
 	}
 
 	// Verify the staged plugin.json is valid for ExternalPluginManager.
@@ -766,7 +767,9 @@ func runPluginUpdate(args []string) error {
 	// plugin's own repository (the "repository" field in plugin.json).
 	var localRepoURL string
 	if data, err := os.ReadFile(filepath.Join(pluginDir, "plugin.json")); err == nil {
-		var pj installedPluginJSON
+		var pj struct {
+			Repository string `json:"repository"`
+		}
 		if json.Unmarshal(data, &pj) == nil {
 			localRepoURL = pj.Repository
 		}
@@ -1010,9 +1013,38 @@ func runPluginInfo(args []string) error {
 		return fmt.Errorf("read manifest: %w", err)
 	}
 
-	var m installedPluginJSON
-	if err := json.Unmarshal(data, &m); err != nil {
+	var rawInfo struct {
+		Name         string          `json:"name"`
+		Version      string          `json:"version"`
+		Author       string          `json:"author"`
+		Description  string          `json:"description"`
+		License      string          `json:"license,omitempty"`
+		Repository   string          `json:"repository,omitempty"`
+		Tier         string          `json:"tier,omitempty"`
+		Tags         []string        `json:"tags,omitempty"`
+		Type         string          `json:"type,omitempty"`
+		Capabilities json.RawMessage `json:"capabilities,omitempty"`
+	}
+	if err := json.Unmarshal(data, &rawInfo); err != nil {
 		return fmt.Errorf("parse manifest: %w", err)
+	}
+	m := installedPluginJSON{
+		Name:        rawInfo.Name,
+		Version:     rawInfo.Version,
+		Author:      rawInfo.Author,
+		Description: rawInfo.Description,
+		License:     rawInfo.License,
+		Repository:  rawInfo.Repository,
+		Tier:        rawInfo.Tier,
+		Tags:        rawInfo.Tags,
+		Type:        rawInfo.Type,
+	}
+	if trimmed := bytes.TrimSpace(rawInfo.Capabilities); len(trimmed) > 0 && trimmed[0] == '{' {
+		var caps installedPluginCapabilities
+		if err := json.Unmarshal(trimmed, &caps); err != nil {
+			return fmt.Errorf("parse manifest capabilities: %w", err)
+		}
+		m.Capabilities = &caps
 	}
 
 	fmt.Printf("Name:         %s\n", m.Name)
@@ -1706,17 +1738,21 @@ func safeJoin(base, name string) (string, error) {
 // wfctl's deploy_providers.iacPluginManifest so findIaCPluginDir can read
 // capabilities.iacProvider.name.
 type installedPluginJSON struct {
-	Name         string                       `json:"name"`
-	Version      string                       `json:"version"`
-	Author       string                       `json:"author"`
-	Description  string                       `json:"description"`
-	License      string                       `json:"license,omitempty"`
-	Repository   string                       `json:"repository,omitempty"`
-	Tier         string                       `json:"tier,omitempty"`
-	Tags         []string                     `json:"tags,omitempty"`
-	Type         string                       `json:"type,omitempty"`
-	Capabilities *installedPluginCapabilities `json:"capabilities,omitempty"`
-	IaCProvider  *RegistryIaCProvider         `json:"iacProvider,omitempty"`
+	Name             string                       `json:"name"`
+	Version          string                       `json:"version"`
+	Author           string                       `json:"author"`
+	Description      string                       `json:"description"`
+	License          string                       `json:"license,omitempty"`
+	Repository       string                       `json:"repository,omitempty"`
+	Homepage         string                       `json:"homepage,omitempty"`
+	Tier             string                       `json:"tier,omitempty"`
+	Tags             []string                     `json:"tags,omitempty"`
+	Type             string                       `json:"type,omitempty"`
+	MinEngineVersion string                       `json:"minEngineVersion,omitempty"`
+	IaCServices      []string                     `json:"iacServices,omitempty"`
+	IaCStateBackends []string                     `json:"iacStateBackends,omitempty"`
+	Capabilities     *installedPluginCapabilities `json:"capabilities,omitempty"`
+	IaCProvider      *RegistryIaCProvider         `json:"iacProvider,omitempty"`
 	// RequiredSecrets carries through from the registry manifest so
 	// `wfctl secrets setup --plugin <name>` can find the declared
 	// secrets in the on-disk plugin.json. Earlier writeInstalledManifest
@@ -1735,11 +1771,16 @@ type installedPluginJSON struct {
 }
 
 type installedPluginCapabilities struct {
-	ModuleTypes   []string             `json:"moduleTypes,omitempty"`
-	StepTypes     []string             `json:"stepTypes,omitempty"`
-	TriggerTypes  []string             `json:"triggerTypes,omitempty"`
-	ResourceTypes []string             `json:"resourceTypes,omitempty"`
-	IaCProvider   *RegistryIaCProvider `json:"iacProvider,omitempty"`
+	ConfigProvider   bool                 `json:"configProvider,omitempty"`
+	ModuleTypes      []string             `json:"moduleTypes,omitempty"`
+	StepTypes        []string             `json:"stepTypes,omitempty"`
+	TriggerTypes     []string             `json:"triggerTypes,omitempty"`
+	ResourceTypes    []string             `json:"resourceTypes,omitempty"`
+	ServiceMethods   []string             `json:"serviceMethods,omitempty"`
+	WorkflowHandlers []string             `json:"workflowHandlers,omitempty"`
+	IaCStateBackends []string             `json:"iacStateBackends,omitempty"`
+	IaCServices      []string             `json:"iacServices,omitempty"`
+	IaCProvider      *RegistryIaCProvider `json:"iacProvider,omitempty"`
 	// CLICommands flow through to plugin.json so BuildCLIRegistry can
 	// discover plugin-provided wfctl subcommands after install. Earlier
 	// versions of writeInstalledManifest dropped this field, leaving
@@ -1750,44 +1791,424 @@ type installedPluginCapabilities struct {
 	// BuildHooks flow through for the same reason: the build-hook
 	// dispatcher reads them from the installed plugin.json, not the
 	// registry manifest.
-	BuildHooks []RegistryBuildHook `json:"buildHooks,omitempty"`
+	BuildHooks       []RegistryBuildHook `json:"buildHooks,omitempty"`
+	MigrationDrivers []string            `json:"migrationDrivers,omitempty"`
+	PortIntrospect   bool                `json:"portIntrospect,omitempty"`
+}
+
+const maxInstalledManifestBytes = 10 * 1024 * 1024
+
+// writeFileAtomicMode writes data to a temporary file in the same directory as
+// path and atomically renames it into place so partial writes or symlinks cannot
+// corrupt or redirect the target file.
+func writeFileAtomicMode(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".plugin-json-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+// readRegularManifestFile reads path after confirming it is a regular file (not
+// a symlink, directory, FIFO, or device) and within maxInstalledManifestBytes.
+// Returns (nil, false, nil) when path does not exist.
+func readRegularManifestFile(path string) ([]byte, bool, error) {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("stat archive plugin.json: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, true, fmt.Errorf("archive plugin.json is not a regular file (mode %s)", info.Mode())
+	}
+	f, err := os.Open(path) //nolint:gosec // G304: path is inside private stagingDir
+	if err != nil {
+		return nil, true, fmt.Errorf("open archive plugin.json: %w", err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, true, fmt.Errorf("fstat archive plugin.json: %w", err)
+	}
+	if !fi.Mode().IsRegular() || !os.SameFile(info, fi) {
+		return nil, true, fmt.Errorf("archive plugin.json changed or is not a regular file")
+	}
+	limited := io.LimitReader(f, maxInstalledManifestBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, true, fmt.Errorf("read archive plugin.json: %w", err)
+	}
+	if int64(len(data)) > maxInstalledManifestBytes {
+		return nil, true, fmt.Errorf("archive plugin.json exceeds maximum size of %d bytes", maxInstalledManifestBytes)
+	}
+	return data, true, nil
+}
+
+// reconcileInstalledManifest reconciles an extracted archive's plugin.json (if
+// present) with the catalog RegistryManifest.
+//
+// When the verified archive includes a plugin.json:
+//   - The archive manifest is parsed and validated through engineplugin.PluginManifest.
+//   - Identity (name), version, type, minEngineVersion, and iacProvider identity/
+//     computePlanVersion are verified against the catalog; any conflict fails closed.
+//   - All validated runtime metadata from the archive (iacServices, iacStateBackends,
+//     minEngineVersion, configSchema, stepSchemas, modernizeRules, grammar,
+//     moduleInfraRequirements*, etc.) is preserved verbatim.
+//   - Catalog-only / missing metadata (cliCommands, buildHooks, required_secrets,
+//     secret_targets, required_config, config_targets, repository, license, tier,
+//     tags, homepage, and missing capability lists) is explicitly reconciled without
+//     overwriting archive runtime declarations.
+//
+// When the archive does NOT contain a plugin.json (legacy archive), this safely
+// falls back to writeInstalledManifest(path, catalog).
+func reconcileInstalledManifest(path, expectedPluginName string, catalog *RegistryManifest) error {
+	if catalog == nil {
+		return fmt.Errorf("catalog manifest is nil")
+	}
+	rawBytes, exists, err := readRegularManifestFile(path)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return writeInstalledManifest(path, catalog)
+	}
+
+	var archiveRaw map[string]any
+	if err := json.Unmarshal(rawBytes, &archiveRaw); err != nil {
+		return fmt.Errorf("parse archive plugin.json: %w", err)
+	}
+	if archiveRaw == nil {
+		return fmt.Errorf("parse archive plugin.json: expected JSON object")
+	}
+
+	var archiveManifest engineplugin.PluginManifest
+	if err := json.Unmarshal(rawBytes, &archiveManifest); err != nil {
+		return fmt.Errorf("parse archive plugin.json manifest: %w", err)
+	}
+	if err := archiveManifest.Validate(); err != nil {
+		return fmt.Errorf("validate archive plugin.json: %w", err)
+	}
+
+	// 1. Identity and version consistency checks (fail closed).
+	normArchiveName := normalizePluginName(archiveManifest.Name)
+	normCatalogName := normalizePluginName(catalog.Name)
+	if normCatalogName != "" && normArchiveName != normCatalogName {
+		return fmt.Errorf("archive plugin.json name %q conflicts with catalog manifest name %q", archiveManifest.Name, catalog.Name)
+	}
+	if normExpected := normalizePluginName(expectedPluginName); normExpected != "" && normArchiveName != normExpected {
+		return fmt.Errorf("archive plugin.json name %q conflicts with expected plugin %q", archiveManifest.Name, expectedPluginName)
+	}
+	if catalog.Version != "" {
+		if !samePluginVersion(archiveManifest.Version, catalog.Version) {
+			return fmt.Errorf("archive plugin.json version %q conflicts with catalog version %q", archiveManifest.Version, catalog.Version)
+		}
+		// Keep version string formatting aligned with the resolved catalog tag
+		// (e.g. "v2.2.0" vs "2.2.0") after confirming identical semver so
+		// `wfctl plugin update` and lockfile version checks remain consistent.
+		archiveRaw["version"] = catalog.Version
+	}
+
+	// 2. Incompatible / conflicting metadata checks (fail closed).
+	if archiveManifest.MinEngineVersion != "" {
+		if _, err := engineplugin.ParseSemver(archiveManifest.MinEngineVersion); err != nil {
+			return fmt.Errorf("archive plugin.json invalid minEngineVersion %q: %w", archiveManifest.MinEngineVersion, err)
+		}
+	}
+	if catalog.MinEngineVersion != "" {
+		if _, err := engineplugin.ParseSemver(catalog.MinEngineVersion); err != nil {
+			return fmt.Errorf("catalog manifest invalid minEngineVersion %q: %w", catalog.MinEngineVersion, err)
+		}
+	}
+	if archiveManifest.MinEngineVersion != "" && catalog.MinEngineVersion != "" &&
+		!samePluginVersion(archiveManifest.MinEngineVersion, catalog.MinEngineVersion) {
+		return fmt.Errorf("archive plugin.json minEngineVersion %q conflicts with catalog minEngineVersion %q", archiveManifest.MinEngineVersion, catalog.MinEngineVersion)
+	}
+
+	if archiveType, _ := archiveRaw["type"].(string); strings.TrimSpace(archiveType) != "" && strings.TrimSpace(catalog.Type) != "" {
+		if !strings.EqualFold(strings.TrimSpace(archiveType), strings.TrimSpace(catalog.Type)) {
+			return fmt.Errorf("archive plugin.json type %q conflicts with catalog type %q", archiveType, catalog.Type)
+		}
+	}
+
+	catProvName := catalogIaCProviderName(catalog)
+	if archiveManifest.IaCProvider.Name != "" && catProvName != "" &&
+		!strings.EqualFold(strings.TrimSpace(archiveManifest.IaCProvider.Name), strings.TrimSpace(catProvName)) {
+		return fmt.Errorf("archive plugin.json iacProvider.name %q conflicts with catalog iacProvider.name %q", archiveManifest.IaCProvider.Name, catProvName)
+	}
+
+	catCPV := catalogIaCComputePlanVersion(catalog)
+	if archiveManifest.IaCProvider.ComputePlanVersion != "" && catCPV != "" &&
+		!strings.EqualFold(strings.TrimSpace(archiveManifest.IaCProvider.ComputePlanVersion), strings.TrimSpace(catCPV)) {
+		return fmt.Errorf("archive plugin.json iacProvider.computePlanVersion %q conflicts with catalog iacProvider.computePlanVersion %q", archiveManifest.IaCProvider.ComputePlanVersion, catCPV)
+	}
+
+	// 3. Reconcile catalog-only / missing top-level metadata without clobbering
+	//    validated archive runtime fields.
+	setStringIfMissing(archiveRaw, "license", catalog.License)
+	setStringIfMissing(archiveRaw, "repository", catalog.Repository)
+	setStringIfMissing(archiveRaw, "homepage", catalog.Homepage)
+	setStringIfMissing(archiveRaw, "tier", catalog.Tier)
+	setStringIfMissing(archiveRaw, "type", catalog.Type)
+	setStringIfMissing(archiveRaw, "minEngineVersion", catalog.MinEngineVersion)
+	if len(catalog.Keywords) > 0 && isMissingOrEmptySlice(archiveRaw["tags"]) {
+		archiveRaw["tags"] = catalog.Keywords
+	}
+	if len(catalog.IaCServices) > 0 && len(archiveManifest.IaCServices) == 0 && isMissingOrEmptySlice(archiveRaw["iacServices"]) {
+		archiveRaw["iacServices"] = catalog.IaCServices
+	}
+	if len(catalog.IaCStateBackends) > 0 && len(archiveManifest.IaCStateBackends) == 0 && isMissingOrEmptySlice(archiveRaw["iacStateBackends"]) {
+		archiveRaw["iacStateBackends"] = catalog.IaCStateBackends
+	}
+	if len(catalog.RequiredSecrets) > 0 && isMissingOrEmptySlice(archiveRaw["required_secrets"]) {
+		archiveRaw["required_secrets"] = catalog.RequiredSecrets
+	}
+	if len(catalog.SecretTargets) > 0 && isMissingOrEmptySlice(archiveRaw["secret_targets"]) {
+		archiveRaw["secret_targets"] = catalog.SecretTargets
+	}
+	if len(catalog.RequiredConfig) > 0 && isMissingOrEmptySlice(archiveRaw["required_config"]) {
+		archiveRaw["required_config"] = catalog.RequiredConfig
+	}
+	if len(catalog.ConfigTargets) > 0 && isMissingOrEmptySlice(archiveRaw["config_targets"]) {
+		archiveRaw["config_targets"] = catalog.ConfigTargets
+	}
+	if catalog.IaCProvider != nil {
+		mergeIaCProviderIntoRaw(archiveRaw, "iacProvider", catalog.IaCProvider)
+	}
+
+	// 4. Reconcile catalog capabilities safely against archive capabilities shape.
+	if err := reconcileCatalogCapabilities(archiveRaw, &archiveManifest, catalog.Capabilities); err != nil {
+		return err
+	}
+
+	out, err := json.MarshalIndent(archiveRaw, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal reconciled plugin.json: %w", err)
+	}
+	return writeFileAtomicMode(path, append(out, '\n'), 0o640)
+}
+
+func catalogIaCProviderName(m *RegistryManifest) string {
+	if m == nil {
+		return ""
+	}
+	if m.Capabilities != nil && m.Capabilities.IaCProvider != nil && strings.TrimSpace(m.Capabilities.IaCProvider.Name) != "" {
+		return strings.TrimSpace(m.Capabilities.IaCProvider.Name)
+	}
+	if m.IaCProvider != nil && strings.TrimSpace(m.IaCProvider.Name) != "" {
+		return strings.TrimSpace(m.IaCProvider.Name)
+	}
+	return ""
+}
+
+func catalogIaCComputePlanVersion(m *RegistryManifest) string {
+	if m == nil {
+		return ""
+	}
+	if m.IaCProvider != nil && strings.TrimSpace(m.IaCProvider.ComputePlanVersion) != "" {
+		return strings.TrimSpace(m.IaCProvider.ComputePlanVersion)
+	}
+	if m.Capabilities != nil && m.Capabilities.IaCProvider != nil && strings.TrimSpace(m.Capabilities.IaCProvider.ComputePlanVersion) != "" {
+		return strings.TrimSpace(m.Capabilities.IaCProvider.ComputePlanVersion)
+	}
+	return ""
+}
+
+func setStringIfMissing(dst map[string]any, key, val string) {
+	if strings.TrimSpace(val) == "" {
+		return
+	}
+	if existing, ok := dst[key].(string); ok && strings.TrimSpace(existing) != "" {
+		return
+	}
+	dst[key] = val
+}
+
+func isMissingOrEmptySlice(v any) bool {
+	if v == nil {
+		return true
+	}
+	switch s := v.(type) {
+	case []any:
+		return len(s) == 0
+	case []string:
+		return len(s) == 0
+	default:
+		return false
+	}
+}
+
+func mergeIaCProviderIntoRaw(dst map[string]any, key string, src *RegistryIaCProvider) {
+	if src == nil {
+		return
+	}
+	existing, ok := dst[key].(map[string]any)
+	if !ok || existing == nil {
+		existing = map[string]any{}
+	}
+	setStringIfMissing(existing, "name", src.Name)
+	setStringIfMissing(existing, "computePlanVersion", src.ComputePlanVersion)
+	if len(src.ResourceTypes) > 0 && isMissingOrEmptySlice(existing["resourceTypes"]) {
+		existing["resourceTypes"] = src.ResourceTypes
+	}
+	if len(existing) > 0 {
+		dst[key] = existing
+	}
+}
+
+func reconcileCatalogCapabilities(archiveRaw map[string]any, archiveManifest *engineplugin.PluginManifest, catCaps *RegistryCapabilities) error {
+	if catCaps == nil {
+		return nil
+	}
+	rawCaps, hasCaps := archiveRaw["capabilities"]
+	if hasCaps && rawCaps != nil {
+		switch typed := rawCaps.(type) {
+		case []any:
+			// Archive uses canonical array-format capabilities. Do not corrupt
+			// it into an object; fail closed if catalog carries object-only
+			// cliCommands or buildHooks that cannot be represented here.
+			if len(catCaps.CLICommands) > 0 || len(catCaps.BuildHooks) > 0 {
+				return fmt.Errorf("archive plugin.json uses array capabilities, incompatible with catalog cliCommands/buildHooks")
+			}
+			return nil
+		case map[string]any:
+			reconcileCapabilitiesObject(typed, archiveManifest, catCaps)
+			archiveRaw["capabilities"] = typed
+			return nil
+		default:
+			return fmt.Errorf("archive plugin.json has unsupported capabilities type %T", rawCaps)
+		}
+	}
+
+	// Archive has no capabilities block; synthesize an object only when the
+	// catalog contributes non-empty capability fields.
+	capsMap := map[string]any{}
+	reconcileCapabilitiesObject(capsMap, archiveManifest, catCaps)
+	if len(capsMap) > 0 {
+		archiveRaw["capabilities"] = capsMap
+	}
+	return nil
+}
+
+func reconcileCapabilitiesObject(capsMap map[string]any, archiveManifest *engineplugin.PluginManifest, catCaps *RegistryCapabilities) {
+	if catCaps.ConfigProvider {
+		if _, exists := capsMap["configProvider"]; !exists {
+			capsMap["configProvider"] = true
+		}
+	}
+	if catCaps.PortIntrospect {
+		if _, exists := capsMap["portIntrospect"]; !exists {
+			capsMap["portIntrospect"] = true
+		}
+	}
+	if len(catCaps.CLICommands) > 0 && isMissingOrEmptySlice(capsMap["cliCommands"]) {
+		capsMap["cliCommands"] = catCaps.CLICommands
+	}
+	if len(catCaps.BuildHooks) > 0 && isMissingOrEmptySlice(capsMap["buildHooks"]) {
+		capsMap["buildHooks"] = catCaps.BuildHooks
+	}
+	if len(catCaps.ModuleTypes) > 0 && len(archiveManifest.ModuleTypes) == 0 && isMissingOrEmptySlice(capsMap["moduleTypes"]) {
+		capsMap["moduleTypes"] = catCaps.ModuleTypes
+	}
+	if len(catCaps.StepTypes) > 0 && len(archiveManifest.StepTypes) == 0 && isMissingOrEmptySlice(capsMap["stepTypes"]) {
+		capsMap["stepTypes"] = catCaps.StepTypes
+	}
+	if len(catCaps.TriggerTypes) > 0 && len(archiveManifest.TriggerTypes) == 0 && isMissingOrEmptySlice(capsMap["triggerTypes"]) {
+		capsMap["triggerTypes"] = catCaps.TriggerTypes
+	}
+	if len(catCaps.ResourceTypes) > 0 && isMissingOrEmptySlice(capsMap["resourceTypes"]) {
+		capsMap["resourceTypes"] = catCaps.ResourceTypes
+	}
+	if len(catCaps.ServiceMethods) > 0 && isMissingOrEmptySlice(capsMap["serviceMethods"]) {
+		capsMap["serviceMethods"] = catCaps.ServiceMethods
+	}
+	if len(catCaps.WorkflowHandlers) > 0 && isMissingOrEmptySlice(capsMap["workflowHandlers"]) {
+		capsMap["workflowHandlers"] = catCaps.WorkflowHandlers
+	}
+	if len(catCaps.IaCStateBackends) > 0 && len(archiveManifest.IaCStateBackends) == 0 && isMissingOrEmptySlice(capsMap["iacStateBackends"]) {
+		capsMap["iacStateBackends"] = catCaps.IaCStateBackends
+	}
+	if len(catCaps.IaCServices) > 0 && len(archiveManifest.IaCServices) == 0 && isMissingOrEmptySlice(capsMap["iacServices"]) {
+		capsMap["iacServices"] = catCaps.IaCServices
+	}
+	if len(catCaps.MigrationDrivers) > 0 && isMissingOrEmptySlice(capsMap["migrationDrivers"]) {
+		capsMap["migrationDrivers"] = catCaps.MigrationDrivers
+	}
+	if catCaps.IaCProvider != nil {
+		mergeIaCProviderIntoRaw(capsMap, "iacProvider", catCaps.IaCProvider)
+	}
 }
 
 // writeInstalledManifest writes a full plugin.json compatible with the engine's
 // plugin.PluginManifest so that ExternalPluginManager.LoadPlugin() can validate it.
 func writeInstalledManifest(path string, m *RegistryManifest) error {
 	pj := installedPluginJSON{
-		Name:            m.Name,
-		Version:         m.Version,
-		Author:          m.Author,
-		Description:     m.Description,
-		License:         m.License,
-		Repository:      m.Repository,
-		Tier:            m.Tier,
-		Tags:            m.Keywords,
-		Type:            m.Type,
-		IaCProvider:     m.IaCProvider,
-		RequiredSecrets: m.RequiredSecrets,
-		SecretTargets:   m.SecretTargets,
-		RequiredConfig:  m.RequiredConfig,
-		ConfigTargets:   m.ConfigTargets,
+		Name:             m.Name,
+		Version:          m.Version,
+		Author:           m.Author,
+		Description:      m.Description,
+		License:          m.License,
+		Repository:       m.Repository,
+		Homepage:         m.Homepage,
+		Tier:             m.Tier,
+		Tags:             m.Keywords,
+		Type:             m.Type,
+		MinEngineVersion: m.MinEngineVersion,
+		IaCServices:      m.IaCServices,
+		IaCStateBackends: m.IaCStateBackends,
+		IaCProvider:      m.IaCProvider,
+		RequiredSecrets:  m.RequiredSecrets,
+		SecretTargets:    m.SecretTargets,
+		RequiredConfig:   m.RequiredConfig,
+		ConfigTargets:    m.ConfigTargets,
 	}
 	if m.Capabilities != nil {
 		pj.Capabilities = &installedPluginCapabilities{
-			ModuleTypes:   m.Capabilities.ModuleTypes,
-			StepTypes:     m.Capabilities.StepTypes,
-			TriggerTypes:  m.Capabilities.TriggerTypes,
-			ResourceTypes: m.Capabilities.ResourceTypes,
-			IaCProvider:   m.Capabilities.IaCProvider,
-			CLICommands:   m.Capabilities.CLICommands,
-			BuildHooks:    m.Capabilities.BuildHooks,
+			ConfigProvider:   m.Capabilities.ConfigProvider,
+			ModuleTypes:      m.Capabilities.ModuleTypes,
+			StepTypes:        m.Capabilities.StepTypes,
+			TriggerTypes:     m.Capabilities.TriggerTypes,
+			ResourceTypes:    m.Capabilities.ResourceTypes,
+			ServiceMethods:   m.Capabilities.ServiceMethods,
+			WorkflowHandlers: m.Capabilities.WorkflowHandlers,
+			IaCStateBackends: m.Capabilities.IaCStateBackends,
+			IaCServices:      m.Capabilities.IaCServices,
+			IaCProvider:      m.Capabilities.IaCProvider,
+			CLICommands:      m.Capabilities.CLICommands,
+			BuildHooks:       m.Capabilities.BuildHooks,
+			MigrationDrivers: m.Capabilities.MigrationDrivers,
+			PortIntrospect:   m.Capabilities.PortIntrospect,
 		}
 	}
 	data, err := json.MarshalIndent(pj, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0640) //nolint:gosec // G306: plugin.json is user-owned output
+	return writeFileAtomicMode(path, append(data, '\n'), 0o640)
 }
 
 // ensurePluginBinary finds the executable binary in destDir and renames it to
@@ -1941,7 +2362,13 @@ func readInstalledInfo(dir string) (version, pluginType, description string) {
 	if err != nil {
 		return "unknown", "", ""
 	}
-	var m installedPluginJSON
+	// Decode only the summary scalar fields so canonical array-format
+	// "capabilities" manifests do not fail unmarshalling into object-only structs.
+	var m struct {
+		Version     string `json:"version"`
+		Type        string `json:"type"`
+		Description string `json:"description"`
+	}
 	if err := json.Unmarshal(data, &m); err != nil {
 		return "unknown", "", ""
 	}
