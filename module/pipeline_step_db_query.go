@@ -161,13 +161,13 @@ func (s *DBQueryStep) Execute(ctx context.Context, pc *PipelineContext) (*StepRe
 	// Execute query
 	rows, err := db.QueryContext(ctx, query, resolvedParams...)
 	if err != nil {
-		return nil, fmt.Errorf("db_query step %q: query failed: %w", s.name, err)
+		return nil, fmt.Errorf("db_query step %q: query failed: %w", s.name, databaseStatementError(ctx, db, err))
 	}
 	defer rows.Close()
 
 	results, err := scanSQLRows(rows)
 	if err != nil {
-		return nil, fmt.Errorf("db_query step %q: %w", s.name, err)
+		return nil, fmt.Errorf("db_query step %q: %w", s.name, databaseStatementError(ctx, db, err))
 	}
 
 	return &StepResult{Output: formatQueryOutput(results, s.mode)}, nil
