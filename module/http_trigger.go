@@ -538,6 +538,9 @@ func (t *HTTPTrigger) createHandler(route HTTPTriggerRoute) HTTPHandler {
 		}
 
 		// Parse JSON request body if present
+		var rawBody []byte
+		var parsedBody map[string]any
+		var hasParsedBody bool
 		if r.Body != nil {
 			if route.MaxBodyBytes > 0 {
 				r.Body = http.MaxBytesReader(rw, r.Body, route.MaxBodyBytes)
@@ -551,14 +554,11 @@ func (t *HTTPTrigger) createHandler(route HTTPTriggerRoute) HTTPHandler {
 				}
 				return
 			}
+			rawBody = bodyBytes
 			if len(bodyBytes) > 0 {
-				var body map[string]any
-				if err := json.Unmarshal(bodyBytes, &body); err == nil {
-					data["body"] = body
-				}
-				if route.IncludeRawBody {
-					data["request_body"] = string(bodyBytes)
-					addWebhookSignatureData(data, r.Header)
+				if err := json.Unmarshal(bodyBytes, &parsedBody); err == nil {
+					hasParsedBody = true
+					data["body"] = parsedBody
 				}
 				// Restore the body so downstream steps can re-read it
 				r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -567,6 +567,23 @@ func (t *HTTPTrigger) createHandler(route HTTPTriggerRoute) HTTPHandler {
 
 		// Add any static params from the route configuration
 		maps.Copy(data, route.Params)
+
+		// Opt-in signed-request routes own these fields. In particular, an
+		// empty body or absent signature header must never fall back to an
+		// identically named query, path or static route parameter.
+		if route.IncludeRawBody {
+			data["request_body"] = string(rawBody)
+			data["request_method"] = r.Method
+			data["request_uri"] = r.URL.RequestURI()
+			data["method"] = r.Method
+			data["path"] = r.URL.Path
+			if hasParsedBody {
+				data["body"] = parsedBody
+			} else {
+				delete(data, "body")
+			}
+			addWebhookSignatureData(data, r.Header)
+		}
 
 		// Call the workflow engine to trigger the workflow
 		err := t.engine.TriggerWorkflow(ctx, route.Workflow, route.Action, data)
@@ -622,22 +639,29 @@ func (t *HTTPTrigger) createHandler(route HTTPTriggerRoute) HTTPHandler {
 }
 
 func addWebhookSignatureData(data map[string]any, headers http.Header) {
-	if sig := headers.Get("Stripe-Signature"); sig != "" {
-		data["Stripe-Signature"] = sig
-		data["stripe_signature"] = sig
-		data["webhook_signature"] = sig
-	}
-
-	for headerName, fieldName := range map[string]string{
-		"Paypal-Transmission-Id":   "paypal_transmission_id",
-		"Paypal-Transmission-Time": "paypal_transmission_time",
-		"Paypal-Cert-Url":          "paypal_cert_url",
-		"Paypal-Auth-Algo":         "paypal_auth_algo",
-		"Paypal-Transmission-Sig":  "paypal_transmission_sig",
+	// Keep the existing provider header aliases; select them only from
+	// the actual HTTP request, not user-controlled pipeline parameters.
+	for headerName, aliases := range map[string][]string{
+		"Stripe-Signature":         {"stripe_signature", "webhook_signature"},
+		"Paypal-Transmission-Id":   {"paypal_transmission_id"},
+		"Paypal-Transmission-Time": {"paypal_transmission_time"},
+		"Paypal-Cert-Url":          {"paypal_cert_url"},
+		"Paypal-Auth-Algo":         {"paypal_auth_algo"},
+		"Paypal-Transmission-Sig":  {"paypal_transmission_sig"},
 	} {
+		fields := append([]string{headerName}, aliases...)
+		for key := range data {
+			for _, field := range fields {
+				if strings.EqualFold(key, field) {
+					delete(data, key)
+					break
+				}
+			}
+		}
 		if value := headers.Get(headerName); value != "" {
-			data[headerName] = value
-			data[fieldName] = value
+			for _, field := range fields {
+				data[field] = value
+			}
 		}
 	}
 }
