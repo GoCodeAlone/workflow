@@ -1131,7 +1131,11 @@ steps:
       level: debug
 ```
 
-This outputs the full pipeline context to the structured logger.
+This writes only the resolved message and a structured `step` attribute to the
+configured application logger, respecting its levels, filters and decorators.
+Avoid interpolating secrets or personal data into log messages. For Go callers
+constructing a step without an application, the pipeline context's logger is
+used when set; otherwise the step uses the process-default slog logger.
 
 ### Admin Dashboard
 
