@@ -34,6 +34,8 @@ npm run dev
   checkout is dirty.
 - Do not revert unrelated user changes.
 - Prefer focused tests first, then broaden based on blast radius.
+- For shared Go/YAML/CLI/plugin contracts, reuse one case suite and invoke each
+  actual supported boundary; see [unified behavioral contract tests](testing.md#unified-behavioral-contract-tests).
 - Keep examples in `example/`; see `docs/REPO_LAYOUT.md`.
 - Update docs when behavior, commands, config shape, or repo layout changes.
 

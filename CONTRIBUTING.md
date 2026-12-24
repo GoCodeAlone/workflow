@@ -168,6 +168,11 @@ checklist's "Test pattern" sub-sections name the matcher for each bug class.
 
 ## Test Coverage Targets
 
+For shared behavior exposed through multiple supported entrypoints, use the
+[unified behavioral contract testing pattern](docs/testing.md#unified-behavioral-contract-tests).
+One shared case suite should exercise each real public boundary, while preserving
+entrypoint-specific tests and applicable integration/race coverage.
+
 | Package | Target |
 |---------|--------|
 | Root (engine) | 80%+ |
