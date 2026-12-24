@@ -31,6 +31,13 @@ func (s unscopedAuditStore) Query(ctx context.Context, f store.AuditFilter) ([]*
 	return s.AuditStore.Query(ctx, f)
 }
 
+type errorAuditStore struct{ err error }
+
+func (s errorAuditStore) Record(_ context.Context, _ *store.AuditEntry) error { return s.err }
+func (s errorAuditStore) Query(_ context.Context, _ store.AuditFilter) ([]*store.AuditEntry, error) {
+	return nil, s.err
+}
+
 type companyAuditHTTPFixture struct {
 	signingKey     string
 	router         http.Handler
@@ -419,6 +426,13 @@ func runCompanyAuditHTTPContract(t *testing.T, open companyAuditHTTPFactory) {
 				wantStatus:  http.StatusOK,
 				wantActions: []string{"allowed-org-workflow"},
 			},
+			{
+				name:        "filter by since within company A",
+				user:        f.adminA,
+				path:        "/api/v1/companies/" + f.companyA.String() + "/audit?since=" + url.QueryEscape(time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)),
+				wantStatus:  http.StatusOK,
+				wantActions: []string{"allowed-a", "allowed-a-project"},
+			},
 			// Tenant-denial and authorization classification cases.
 			{
 				name:       "admin A denied foreign company B",
@@ -564,10 +578,20 @@ func runCompanyAuditHTTPContract(t *testing.T, open companyAuditHTTPFactory) {
 		f := open(t)
 		h := NewAuditHandler(f.audit, f.permissions)
 
+		// Invalid company UUID directly to handler returns 400.
+		reqBadID := httptest.NewRequest(http.MethodGet, "/api/v1/companies/not-a-uuid/audit", nil)
+		reqBadID.SetPathValue("id", "not-a-uuid")
+		reqBadID = reqBadID.WithContext(SetUserContext(reqBadID.Context(), f.adminA))
+		rec := httptest.NewRecorder()
+		h.Query(rec, reqBadID)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("direct handler bad id status = %d, want 400", rec.Code)
+		}
+
 		// Unauthenticated call directly to handler returns 401.
 		reqNoAuth := httptest.NewRequest(http.MethodGet, "/api/v1/companies/"+f.companyA.String()+"/audit", nil)
 		reqNoAuth.SetPathValue("id", f.companyA.String())
-		rec := httptest.NewRecorder()
+		rec = httptest.NewRecorder()
 		h.Query(rec, reqNoAuth)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("direct handler unauth status = %d, want 401", rec.Code)
@@ -581,6 +605,17 @@ func runCompanyAuditHTTPContract(t *testing.T, open companyAuditHTTPFactory) {
 		h.Query(rec, reqForeign)
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("direct handler foreign admin status = %d, want 403", rec.Code)
+		}
+
+		// Backing store error returns 500 without leaking audit data.
+		hErr := NewAuditHandler(errorAuditStore{err: fmt.Errorf("synthetic query failure")}, f.permissions)
+		reqErr := httptest.NewRequest(http.MethodGet, "/api/v1/companies/"+f.companyA.String()+"/audit", nil)
+		reqErr.SetPathValue("id", f.companyA.String())
+		reqErr = reqErr.WithContext(SetUserContext(reqErr.Context(), f.adminA))
+		rec = httptest.NewRecorder()
+		hErr.Query(rec, reqErr)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("direct handler store error status = %d, want 500", rec.Code)
 		}
 	})
 
