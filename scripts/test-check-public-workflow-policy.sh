@@ -2599,6 +2599,10 @@ assert_exact_mutation_rejected() {
   cp "${workflow}" "${mutation_backup}"
   sed -i.bak -e "${sed_expression}" "${workflow}"
   rm -f "${workflow}.bak"
+  if cmp -s "${mutation_backup}" "${workflow}"; then
+    echo "exact workflow mutation did not change bytes: ${label}" >&2
+    exit 1
+  fi
   set +e
   local output
   output="$("${checker_binary}" 2>&1)"
@@ -2760,7 +2764,7 @@ assert_exact_mutation_rejected \
 assert_exact_mutation_rejected \
   "release tag shell interpolation" \
   "${repo_root}/.github/workflows/release.yml" \
-  's/${{ env.TAG_NAME }}/${{ github.ref_name }}/' \
+  's/gh release edit .* --draft=false --repo/gh release edit ${{ github.ref_name }} --draft=false --repo/' \
   "executes unreviewed exact statement containing gh"
 
 for action_mutation in \

@@ -54,10 +54,6 @@ type Pipeline struct {
 	// ExecutionID identifies this pipeline execution for event correlation.
 	// Set by the caller when event recording is desired.
 	ExecutionID string
-
-	// seqNum tracks the auto-incrementing sequence number for events within
-	// this execution. It is reset at the start of each Execute call.
-	seqNum int64
 }
 
 // recordEvent is a nil-safe helper that records an event via EventRecorder.
@@ -68,8 +64,6 @@ func (p *Pipeline) recordEvent(ctx context.Context, eventType string, data map[s
 	if p.EventRecorder == nil || p.ExecutionID == "" {
 		return
 	}
-
-	p.seqNum++
 
 	logger := p.Logger
 	if logger == nil {
@@ -87,9 +81,6 @@ func (p *Pipeline) recordEvent(ctx context.Context, eventType string, data map[s
 
 // Execute runs the pipeline from trigger data.
 func (p *Pipeline) Execute(ctx context.Context, triggerData map[string]any) (*PipelineContext, error) {
-	// Reset sequence counter for this execution.
-	p.seqNum = 0
-
 	// Apply pipeline-level timeout
 	if p.Timeout > 0 {
 		var cancel context.CancelFunc

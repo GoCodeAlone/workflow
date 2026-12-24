@@ -12,7 +12,8 @@ var knownPathFields = map[string][]string{
 }
 
 // ScanReferencedPaths examines a workflow config and returns relative paths
-// that are explicitly referenced in module configurations.
+// that are explicitly referenced in module configurations. Values are raw
+// references; the exporter validates their relative workspace containment.
 func ScanReferencedPaths(cfg *config.WorkflowConfig) []string {
 	var paths []string
 	seen := make(map[string]bool)

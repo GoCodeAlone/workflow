@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -159,7 +160,8 @@ func (s *DBExecStep) Execute(ctx context.Context, pc *PipelineContext) (*StepRes
 	if s.returning {
 		rows, err := db.QueryContext(ctx, query, resolvedParams...)
 		if err != nil {
-			if s.ignoreError {
+			err = databaseStatementError(ctx, db, err)
+			if s.ignoreError && !errors.Is(err, ErrPostgresStatementOutcomeUnknown) {
 				output := map[string]any{"ignored_error": err.Error()}
 				if s.mode == "single" {
 					output["row"] = map[string]any{}
@@ -176,7 +178,7 @@ func (s *DBExecStep) Execute(ctx context.Context, pc *PipelineContext) (*StepRes
 
 		results, err := scanSQLRows(rows)
 		if err != nil {
-			return nil, fmt.Errorf("db_exec step %q: %w", s.name, err)
+			return nil, fmt.Errorf("db_exec step %q: %w", s.name, databaseStatementError(ctx, db, err))
 		}
 
 		return &StepResult{Output: formatQueryOutput(results, s.mode)}, nil
@@ -185,7 +187,8 @@ func (s *DBExecStep) Execute(ctx context.Context, pc *PipelineContext) (*StepRes
 	// Execute statement
 	result, err := db.ExecContext(ctx, query, resolvedParams...)
 	if err != nil {
-		if s.ignoreError {
+		err = databaseStatementError(ctx, db, err)
+		if s.ignoreError && !errors.Is(err, ErrPostgresStatementOutcomeUnknown) {
 			return &StepResult{Output: map[string]any{
 				"affected_rows": int64(0),
 				"last_id":       "0",

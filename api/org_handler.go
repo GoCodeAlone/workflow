@@ -118,38 +118,63 @@ func (h *OrgHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Get handles GET /api/v1/organizations/{id}.
 func (h *OrgHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid organization id")
-		return
-	}
-	org, err := h.companies.Get(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			WriteError(w, http.StatusNotFound, "organization not found")
-			return
-		}
-		WriteError(w, http.StatusInternalServerError, "internal error")
+	org := h.requireOrganizationRole(w, r, store.RoleViewer)
+	if org == nil {
 		return
 	}
 	WriteJSON(w, http.StatusOK, org)
 }
 
-// Update handles PUT /api/v1/organizations/{id}.
-func (h *OrgHandler) Update(w http.ResponseWriter, r *http.Request) {
+// requireOrganizationRole authorizes the organization itself or its stored
+// parent company. Organization creation does not create a separate membership,
+// so parent-company authority must continue to apply.
+func (h *OrgHandler) requireOrganizationRole(w http.ResponseWriter, r *http.Request, minRole store.Role) *store.Company {
+	user := UserFromContext(r.Context())
+	if user == nil {
+		WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return nil
+	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid organization id")
-		return
+		return nil
 	}
-
 	org, err := h.companies.Get(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			WriteError(w, http.StatusNotFound, "organization not found")
-			return
+			return nil
 		}
 		WriteError(w, http.StatusInternalServerError, "internal error")
+		return nil
+	}
+	// Companies and organizations share storage. A real organization has
+	// a parent company ID in OwnerID, not a top-level company's user ID.
+	if org == nil || org.ID != id || org.OwnerID == uuid.Nil || org.OwnerID == id {
+		WriteError(w, http.StatusNotFound, "organization not found")
+		return nil
+	}
+	parent, err := h.companies.Get(r.Context(), org.OwnerID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (parent == nil || parent.ID != org.OwnerID)) {
+		WriteError(w, http.StatusNotFound, "organization not found")
+		return nil
+	}
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal error")
+		return nil
+	}
+	if !h.permissions.CanAccess(r.Context(), user.ID, "organization", org.ID, minRole) &&
+		!h.permissions.CanAccess(r.Context(), user.ID, "company", parent.ID, minRole) {
+		WriteError(w, http.StatusForbidden, "forbidden")
+		return nil
+	}
+	return org
+}
+
+// Update handles PUT /api/v1/organizations/{id}.
+func (h *OrgHandler) Update(w http.ResponseWriter, r *http.Request) {
+	org := h.requireOrganizationRole(w, r, store.RoleAdmin)
+	if org == nil {
 		return
 	}
 
@@ -182,12 +207,11 @@ func (h *OrgHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 // Delete handles DELETE /api/v1/organizations/{id}.
 func (h *OrgHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid organization id")
+	org := h.requireOrganizationRole(w, r, store.RoleOwner)
+	if org == nil {
 		return
 	}
-	if err := h.companies.Delete(r.Context(), id); err != nil {
+	if err := h.companies.Delete(r.Context(), org.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			WriteError(w, http.StatusNotFound, "organization not found")
 			return

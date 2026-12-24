@@ -487,7 +487,18 @@ func (h *WorkflowHandler) ListPermissions(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	proj, err := h.projects.Get(r.Context(), wf.ProjectID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, "project not found")
+			return
+		}
+		WriteError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+
 	members, err := h.memberships.List(r.Context(), store.MembershipFilter{
+		CompanyID: &proj.CompanyID,
 		ProjectID: &wf.ProjectID,
 	})
 	if err != nil {

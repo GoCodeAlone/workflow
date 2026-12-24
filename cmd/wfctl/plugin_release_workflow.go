@@ -106,8 +106,10 @@ func releaseWorkflowFindings(content string) []releaseWorkflowFinding {
 }
 
 func normalizeSetupWfctlAction(content string) string {
-	re := regexp.MustCompile(`GoCodeAlone/setup-wfctl@[^\s#]+(?:\s*#\s*v1)?`)
-	return re.ReplaceAllString(content, githubActionsSetupWfctlRef)
+	// Consume the complete generated version annotation, not only its major prefix.
+	// Preserve any comment note, CRLF, and subsequent workflow input lines.
+	re := regexp.MustCompile(`(?m)GoCodeAlone/setup-wfctl@[^\s#]+(?:[ \t]*#[ \t]*v[0-9]+(?:\.[0-9]+){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?([ \t]*\r?$|[ \t]+))?`)
+	return re.ReplaceAllString(content, githubActionsSetupWfctlRef+"${1}")
 }
 
 func replaceManualWfctlInstallSteps(content string) string {

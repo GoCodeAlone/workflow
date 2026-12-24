@@ -9,7 +9,7 @@ const (
 	githubActionsCheckoutRef = "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3"
 	githubActionsScriptRef   = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0"
 	// #nosec G101 -- action commit SHA, not a credential.
-	githubActionsSetupWfctlRef = "GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1"
+	githubActionsSetupWfctlRef = "GoCodeAlone/setup-wfctl@544467d2d1f47cf0b4a59fd98b52fe8fd2750572 # v1.1.4"
 )
 
 // RenderGitHubActions generates GitHub Actions workflow YAML files from a CIPlan.
@@ -17,6 +17,9 @@ const (
 func RenderGitHubActions(p *CIPlan) (map[string]string, error) {
 	if p == nil {
 		return nil, fmt.Errorf("RenderGitHubActions: plan is nil")
+	}
+	if err := validateRenderPlan(p); err != nil {
+		return nil, err
 	}
 
 	name := p.Project
@@ -67,7 +70,7 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 	var b strings.Builder
 
 	// Header + triggers
-	fmt.Fprintf(&b, "name: %s\n", name)
+	fmt.Fprintf(&b, "name: %s\n", renderLiteralYAMLScalar(name))
 	b.WriteString("on:\n")
 	if p.Triggers.PR {
 		b.WriteString("  pull_request:\n")
@@ -75,7 +78,7 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 	}
 	if p.Triggers.PushMain {
 		b.WriteString("  push:\n")
-		fmt.Fprintf(&b, "    branches: [%s]\n", branch)
+		fmt.Fprintf(&b, "    branches: [%s]\n", renderLiteralYAMLScalar(branch))
 		writePhasePaths(&b, p)
 	}
 	if p.Triggers.Dispatch {
@@ -90,7 +93,7 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 	// Plan job (PR only)
 	b.WriteString("  plan:\n")
 	b.WriteString("    if: github.event_name == 'pull_request'\n")
-	fmt.Fprintf(&b, "    runs-on: %s\n", runner)
+	fmt.Fprintf(&b, "    runs-on: %s\n", renderLiteralRunner(runner))
 	b.WriteString("    steps:\n")
 	writeCheckoutStep(&b)
 	writeSetupWfctlStep(&b, version)
@@ -141,7 +144,7 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 		b.WriteString("  smoke:\n")
 		fmt.Fprintf(&b, "    needs: %s\n", lastApplyJob)
 		fmt.Fprintf(&b, "    if: github.event_name == 'push' && github.ref == 'refs/heads/%s'\n", branch)
-		fmt.Fprintf(&b, "    runs-on: %s\n", runner)
+		fmt.Fprintf(&b, "    runs-on: %s\n", renderLiteralRunner(runner))
 		b.WriteString("    steps:\n")
 		b.WriteString("      - name: Smoke test\n")
 		b.WriteString("        run: |\n")
@@ -179,7 +182,7 @@ func writeApplyJob(b *strings.Builder, jobName string, phase DeployPhase, needs 
 	if needs != nil {
 		fmt.Fprintf(b, "    needs: %s\n", *needs)
 	}
-	fmt.Fprintf(b, "    runs-on: %s\n", runner)
+	fmt.Fprintf(b, "    runs-on: %s\n", renderLiteralRunner(runner))
 
 	// Secrets env block. Branch the SOURCE on phase.Scoped (NOT len): a scoped
 	// phase uses its own subset (possibly empty → no env block); an unscoped
@@ -190,8 +193,8 @@ func writeApplyJob(b *strings.Builder, jobName string, phase DeployPhase, needs 
 	}
 	if len(secrets) > 0 {
 		b.WriteString("    env:\n")
-		for _, s := range secrets {
-			fmt.Fprintf(b, "      %s: ${{ secrets.%s }}\n", s.Name, s.Name)
+		for _, name := range uniqueSecretNames(secrets) {
+			fmt.Fprintf(b, "      %s: ${{ secrets.%s }}\n", renderLiteralYAMLScalar(name), name)
 		}
 	}
 
