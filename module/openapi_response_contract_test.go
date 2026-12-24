@@ -112,6 +112,9 @@ pipelines:
   not_a_map: "skip"
 `
 	gen, cfg := buildModuleResponseContractTestGen(t, cfgYAML)
+	// Exercise ApplySchemas on OPTIONS before applying the authored contract.
+	gen.SetOperationSchema("OPTIONS", "/items", nil, &OpenAPISchema{Type: "object"})
+	gen.ApplySchemas()
 	// Also inject a non-map route entry into workflows to exercise defensive skipping.
 	wfMap := cfg.Workflows["http"].(map[string]any)
 	wfMap["routes"] = append(wfMap["routes"].([]any), "non-map-route")
