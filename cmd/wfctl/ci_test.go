@@ -40,7 +40,7 @@ func TestGenerateGitHubActions(t *testing.T) {
 
 	markers := []string{
 		"actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3",
-		"GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1",
+		"GoCodeAlone/setup-wfctl@544467d2d1f47cf0b4a59fd98b52fe8fd2750572 # v1.1.4",
 		"wfctl infra plan",
 		"permissions",
 	}

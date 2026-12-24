@@ -19,6 +19,21 @@ func RenderJenkins(p *CIPlan) (map[string]string, error) {
 	if p == nil {
 		return nil, fmt.Errorf("RenderJenkins: plan is nil")
 	}
+	if err := validateRenderPlan(p); err != nil {
+		return nil, err
+	}
+
+	for _, phase := range p.Phases {
+		secrets := p.Secrets
+		if phase.Scoped {
+			secrets = phase.Secrets
+		}
+		for _, secret := range secrets {
+			if groovyReservedIdentifier(secret.Name) {
+				return nil, fmt.Errorf("invalid CI plan secret name: reserved Jenkins identifier")
+			}
+		}
+	}
 	content, err := renderJenkinsfile(p)
 	if err != nil {
 		return nil, err
@@ -168,12 +183,32 @@ func secretUnion(p *CIPlan) []string {
 	return names
 }
 
-// sortedSecretNames returns the secret names sorted for deterministic output.
-func sortedSecretNames(refs []SecretRef) []string {
+// uniqueSecretNames preserves the first occurrence and prevents duplicate
+// mapping keys or declarations in generated provider configuration.
+func uniqueSecretNames(refs []SecretRef) []string {
+	seen := make(map[string]bool)
 	names := make([]string, 0, len(refs))
 	for _, s := range refs {
-		names = append(names, s.Name)
+		if !seen[s.Name] {
+			seen[s.Name] = true
+			names = append(names, s.Name)
+		}
 	}
+	return names
+}
+
+func sortedSecretNames(refs []SecretRef) []string {
+	names := uniqueSecretNames(refs)
 	sort.Strings(names)
 	return names
+}
+
+// Groovy keywords cannot be used as Jenkins environment assignment names.
+// Other providers may still support these as literal string keys.
+func groovyReservedIdentifier(name string) bool {
+	switch name {
+	case "abstract", "as", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "def", "default", "do", "double", "else", "enum", "extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "in", "instanceof", "int", "interface", "long", "native", "new", "null", "package", "permits", "private", "protected", "public", "record", "return", "sealed", "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "trait", "transient", "true", "try", "var", "void", "volatile", "while", "yield":
+		return true
+	}
+	return false
 }

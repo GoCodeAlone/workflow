@@ -261,8 +261,9 @@ func TestProjectHandler_AddMember_Success(t *testing.T) {
 }
 
 func TestProjectHandler_ListMembers_Success(t *testing.T) {
-	h, _, _, _ := newTestProjectHandler()
+	h, projects, _, _ := newTestProjectHandler()
 	projID := uuid.New()
+	projects.projects[projID] = &store.Project{ID: projID, CompanyID: uuid.New()}
 
 	req := httptest.NewRequest("GET", "/api/v1/projects/"+projID.String()+"/members", nil)
 	req.SetPathValue("id", projID.String())

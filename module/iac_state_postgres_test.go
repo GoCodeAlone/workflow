@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -538,5 +539,78 @@ func TestPostgresIaCStateStore_Migration_AltersOnlyMissingColumns(t *testing.T) 
 	}
 	if !strings.Contains(statements[1], "dependencies") {
 		t.Fatalf("second migration statement = %q, want dependencies", statements[1])
+	}
+}
+
+type releasingPGConn struct {
+	*mockPGConn
+	entered      chan struct{}
+	proceed      chan bool
+	acquireCalls atomic.Int32
+	releaseCalls atomic.Int32
+	releasing    atomic.Bool
+}
+
+func (m *releasingPGConn) AcquireAdvisoryLock(ctx context.Context, key int64) error {
+	m.acquireCalls.Add(1)
+	return m.mockPGConn.AcquireAdvisoryLock(ctx, key)
+}
+func (m *releasingPGConn) ReleaseAdvisoryLock(ctx context.Context, key int64) (bool, error) {
+	m.releaseCalls.Add(1)
+	if m.releasing.Swap(true) {
+		return false, fmt.Errorf("unexpected concurrent adapter release")
+	}
+	defer m.releasing.Store(false)
+	m.entered <- struct{}{}
+	if !<-m.proceed {
+		return false, nil
+	}
+	return m.mockPGConn.ReleaseAdvisoryLock(ctx, key)
+}
+func TestPostgresIaCStateStore_UnlockKeepsAcquisitionUntilConfirmed(t *testing.T) {
+	conn := &releasingPGConn{mockPGConn: newMockPGConn(), entered: make(chan struct{}), proceed: make(chan bool)}
+	store := newTestPostgresStore(conn)
+	ctx := t.Context()
+	if err := store.Lock(ctx, "resource"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- store.Unlock(ctx, "resource") }()
+	select {
+	case <-conn.entered:
+	case <-time.After(time.Second):
+		t.Fatal("unlock did not reach adapter")
+	}
+	if err := store.Lock(ctx, "resource"); err == nil {
+		t.Error("successor admitted before previous release")
+	}
+	if err := store.Unlock(ctx, "resource"); err == nil {
+		t.Error("concurrent duplicate unlock accepted")
+	}
+	if conn.acquireCalls.Load() != 1 || conn.releaseCalls.Load() != 1 {
+		t.Error("duplicate acquire or release reached adapter")
+	}
+	conn.proceed <- false
+	if err := <-done; err == nil {
+		t.Error("false database release reported success")
+	}
+	if err := store.Lock(ctx, "resource"); err == nil {
+		t.Error("successor admitted after unconfirmed release")
+	}
+	go func() { done <- store.Unlock(ctx, "resource") }()
+	<-conn.entered
+	conn.proceed <- true
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Lock(ctx, "resource"); err != nil {
+		t.Fatal("successor lock:", err)
+	}
+}
+
+func TestPostgresIaCStateStore_RejectsImpossiblePoolBeforeIO(t *testing.T) {
+	store, err := module.NewPostgresIaCStateStore(t.Context(), "postgres://fixture:fixture@127.0.0.1:1/fixture?sslmode=disable&pool_max_conns=1")
+	if store != nil || err == nil || !strings.Contains(err.Error(), "pool_max_conns must be at least 2") {
+		t.Fatalf("expected explicit capacity error: store=%v err=%v", store != nil, err)
 	}
 }

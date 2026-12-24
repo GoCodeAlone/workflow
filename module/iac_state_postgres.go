@@ -19,6 +19,7 @@ type PostgresConn interface {
 	ListRows(ctx context.Context) ([]*IaCState, error)
 	DeleteRow(ctx context.Context, name string) (deleted bool, err error)
 	AcquireAdvisoryLock(ctx context.Context, key int64) error
+	// released reports whether ownership has been consumed, even after discard with an error.
 	ReleaseAdvisoryLock(ctx context.Context, key int64) (released bool, err error)
 	Close()
 }
@@ -30,11 +31,15 @@ type PostgresIaCStateStore struct {
 	mu        sync.Mutex
 	held      map[string]int64 // resourceID -> advisory key
 	acquiring map[string]struct{}
+	releasing map[string]struct{}
 }
 
 // NewPostgresIaCStateStore creates a PostgreSQL-backed state store.
 // dsn is a standard PostgreSQL connection string or DSN.
-// The iac_resources table is created if it does not exist.
+// The iac_resources table is created if it does not exist. The pool must
+// have at least two connections; an advisory lock uses a dedicated session,
+// and one connection is reserved for CRUD. Lock reports capacity exhaustion
+// rather than waiting for a caller's own lock.
 func NewPostgresIaCStateStore(ctx context.Context, dsn string) (*PostgresIaCStateStore, error) {
 	if dsn == "" {
 		return nil, fmt.Errorf("iac postgres state: dsn must not be empty")
@@ -43,15 +48,20 @@ func NewPostgresIaCStateStore(ctx context.Context, dsn string) (*PostgresIaCStat
 	if err != nil {
 		return nil, fmt.Errorf("iac postgres state: connect: %w", err)
 	}
-	conn := &pgxRealConn{pool: pool}
-	if err := conn.createTable(ctx); err != nil {
+	conn, err := newPGXRealConn(pool)
+	if err != nil {
 		pool.Close()
+		return nil, err
+	}
+	if err := conn.createTable(ctx); err != nil {
+		conn.Close()
 		return nil, fmt.Errorf("iac postgres state: create table: %w", err)
 	}
 	return &PostgresIaCStateStore{
 		conn:      conn,
 		held:      make(map[string]int64),
 		acquiring: make(map[string]struct{}),
+		releasing: make(map[string]struct{}),
 	}, nil
 }
 
@@ -61,6 +71,7 @@ func NewPostgresIaCStateStoreWithConn(conn PostgresConn) *PostgresIaCStateStore 
 		conn:      conn,
 		held:      make(map[string]int64),
 		acquiring: make(map[string]struct{}),
+		releasing: make(map[string]struct{}),
 	}
 }
 
@@ -146,7 +157,10 @@ func (s *PostgresIaCStateStore) Lock(ctx context.Context, resourceID string) err
 	return nil
 }
 
-// Unlock releases the PostgreSQL advisory lock for the resource.
+// Unlock releases the PostgreSQL advisory lock for the resource. This legacy
+// resource-ID-only API cannot distinguish a stale caller arriving after a
+// successor acquired the same resource; callers must coordinate that lifetime.
+// Consumers needing acquisition-specific fencing should use postgreslock.Lease.
 func (s *PostgresIaCStateStore) Unlock(ctx context.Context, resourceID string) error {
 	s.mu.Lock()
 	key, held := s.held[resourceID]
@@ -154,14 +168,24 @@ func (s *PostgresIaCStateStore) Unlock(ctx context.Context, resourceID string) e
 		s.mu.Unlock()
 		return fmt.Errorf("iac postgres state: Unlock %q: not locked", resourceID)
 	}
-	delete(s.held, resourceID)
-	s.mu.Unlock()
-
-	if _, err := s.conn.ReleaseAdvisoryLock(ctx, key); err != nil {
-		s.mu.Lock()
-		s.held[resourceID] = key
+	if _, releasing := s.releasing[resourceID]; releasing {
 		s.mu.Unlock()
+		return fmt.Errorf("iac postgres state: Unlock %q: already unlocking", resourceID)
+	}
+	s.releasing[resourceID] = struct{}{}
+	s.mu.Unlock()
+	released, err := s.conn.ReleaseAdvisoryLock(ctx, key)
+	s.mu.Lock()
+	delete(s.releasing, resourceID)
+	if released {
+		delete(s.held, resourceID)
+	}
+	s.mu.Unlock()
+	if err != nil {
 		return fmt.Errorf("iac postgres state: Unlock %q: %w", resourceID, err)
+	}
+	if !released {
+		return fmt.Errorf("iac postgres state: Unlock %q: advisory lock not released", resourceID)
 	}
 	return nil
 }
@@ -171,11 +195,6 @@ func advisoryKey(resourceID string) int64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(resourceID))
 	return int64(h.Sum64() & 0x7FFFFFFFFFFFFFFF)
-}
-
-// pgxRealConn wraps the real pgxpool.Pool to satisfy PostgresConn.
-type pgxRealConn struct {
-	pool *pgxpool.Pool
 }
 
 // CreateTableSQL is the DDL for the iac_resources table.
@@ -386,19 +405,4 @@ func (c *pgxRealConn) DeleteRow(ctx context.Context, name string) (bool, error) 
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
-}
-
-func (c *pgxRealConn) AcquireAdvisoryLock(ctx context.Context, key int64) error {
-	_, err := c.pool.Exec(ctx, `SELECT pg_advisory_lock($1)`, key)
-	return err
-}
-
-func (c *pgxRealConn) ReleaseAdvisoryLock(ctx context.Context, key int64) (bool, error) {
-	var released bool
-	err := c.pool.QueryRow(ctx, `SELECT pg_advisory_unlock($1)`, key).Scan(&released)
-	return released, err
-}
-
-func (c *pgxRealConn) Close() {
-	c.pool.Close()
 }

@@ -141,12 +141,17 @@ func TestOrgHandler_List_Success(t *testing.T) {
 }
 
 func TestOrgHandler_Get_Success(t *testing.T) {
-	h, companies, _ := newTestOrgHandler()
+	h, companies, memberships := newTestOrgHandler()
+	user := &store.User{ID: uuid.New(), Active: true}
+	parentID := uuid.New()
+	companies.companies[parentID] = &store.Company{ID: parentID}
+	_ = memberships.Create(context.Background(), &store.Membership{ID: uuid.New(), UserID: user.ID, CompanyID: parentID, Role: store.RoleViewer})
 	orgID := uuid.New()
-	companies.companies[orgID] = &store.Company{ID: orgID, Name: "Org"}
+	companies.companies[orgID] = &store.Company{ID: orgID, OwnerID: parentID, Name: "Org"}
 
 	req := httptest.NewRequest("GET", "/api/v1/organizations/"+orgID.String(), nil)
 	req.SetPathValue("id", orgID.String())
+	req = req.WithContext(SetUserContext(req.Context(), user))
 	w := httptest.NewRecorder()
 	h.Get(w, req)
 

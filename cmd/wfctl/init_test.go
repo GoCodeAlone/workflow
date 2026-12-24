@@ -134,6 +134,8 @@ func TestRunInitPluginTemplate(t *testing.T) {
 		}
 	}
 
+	assertInitTemplateSetupWfctl(t, outDir)
+
 	// Plugin should not have workflow.yaml
 	if _, err := os.Stat(filepath.Join(outDir, "workflow.yaml")); err == nil {
 		t.Error("plugin template should not generate workflow.yaml")
@@ -163,6 +165,19 @@ func TestRunInitUIPluginTemplate(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(outDir, f)); os.IsNotExist(err) {
 			t.Errorf("expected %s to be created", f)
 		}
+	}
+	assertInitTemplateSetupWfctl(t, outDir)
+}
+
+func assertInitTemplateSetupWfctl(t *testing.T, outDir string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(outDir, ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pin = "GoCodeAlone/setup-wfctl@544467d2d1f47cf0b4a59fd98b52fe8fd2750572 # v1.1.4"
+	if strings.Count(string(data), pin) != 1 {
+		t.Fatalf("generated release workflow must use exactly one current installer action:\n%s", data)
 	}
 }
 

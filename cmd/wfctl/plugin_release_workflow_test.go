@@ -81,6 +81,35 @@ jobs:
 	}
 }
 
+func TestNormalizeSetupWfctlActionVersionCommentIsIdempotent(t *testing.T) {
+	const prefix = "      - uses: "
+	const old = "GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2"
+	for _, tc := range []struct {
+		name, input, suffix, newline string
+	}{
+		{"mutable", "GoCodeAlone/setup-wfctl@v1", "", "\n"},
+		{"major", old + " # v1", "", "\n"},
+		{"semver", old + " # v1.1.3", "", "\n"},
+		{"annotated-prerelease", old + " # v1.2.3-rc.1+build", "", "\n"},
+		{"current", githubActionsSetupWfctlRef, "", "\n"},
+		{"custom-comment", old + " # pinned for compatibility", " # pinned for compatibility", "\n"},
+		{"version-note", old + " # v1.1.3 retained", " retained", "\n"},
+		{"crlf", old + " # v1.1.3", "", "\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			with := "        with:" + tc.newline + "          version: v0.57.4" + tc.newline
+			want := prefix + githubActionsSetupWfctlRef + tc.suffix + tc.newline + with
+			got := normalizeSetupWfctlAction(prefix + tc.input + tc.newline + with)
+			if got != want {
+				t.Fatalf("normalized = %q, want %q", got, want)
+			}
+			if again := normalizeSetupWfctlAction(got); again != got {
+				t.Fatalf("normalization not idempotent: %q -> %q", got, again)
+			}
+		})
+	}
+}
+
 func TestAuditReleaseWorkflowDoesNotRewriteUnrelatedVersionInputs(t *testing.T) {
 	content := `name: Release
 jobs:

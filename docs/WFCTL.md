@@ -3006,6 +3006,16 @@ wfctl ci generate [options]
 | `--phase-config-alias` | _(relativized real path)_ | Logical repo-relative path for the prereq config in generated CI steps |
 | `--interactive` | `false` | Force the interactive wizard even when `--platform` is set |
 
+CI plans are literal data, not shell snippets or provider expressions. All four
+renderers validate identifiers, runner labels (including a literal
+`[self-hosted, linux]` label list), version/branch pins, repository-relative
+configuration paths, migration environments, secret names, and HTTP(S) smoke
+URLs before rendering. Shell/CI expressions, unsafe characters and path escapes
+are rejected, including in manually edited `--from-plan` input. Use
+slash-delimited checkout-relative configuration paths; spaces in paths and
+percent-encoded URL data are supported. For custom executable steps, edit the
+generated CI configuration intentionally rather than embedding code in plan fields.
+
 When `--platform` is absent and stdin is a TTY, an interactive wizard runs to select the platform and other choices. Press `Esc` or `Ctrl+C` to cancel the prompt cleanly. When stdin is not a TTY and `--platform` is also absent, the command fails with a clear error.
 
 **Examples:**
