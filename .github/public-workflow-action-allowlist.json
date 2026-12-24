@@ -854,5 +854,29 @@
     "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
+    "nodeSHA256": "75462be7b5953898b13632d37a0c61786861be0288a0a1d1513b424c198d34d3",
+    "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
+    "state": "staged",
+    "rationale": "Exact canary-only reviewed action; no version-tag authority."
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "uses": "actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c",
+    "nodeSHA256": "8dbe2626bb8f3b0afa9b7ede00eb1f0c4bc487e980d44d37c0623e4d420a10e4",
+    "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
+    "state": "staged",
+    "rationale": "Exact canary-only reviewed action; no version-tag authority."
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "uses": "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349",
+    "nodeSHA256": "f2f82743b0b81bda68cc8d04ce54ca6221fe42d29e458661d068bc33eac53ce2",
+    "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
+    "state": "staged",
+    "rationale": "Exact canary-only reviewed action; no version-tag authority."
   }
 ]
