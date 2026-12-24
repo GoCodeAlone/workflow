@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '24'
       - name: Setup wfctl
-        uses: GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1
+        uses: GoCodeAlone/setup-wfctl@544467d2d1f47cf0b4a59fd98b52fe8fd2750572 # v1.1.4
       - name: Build UI
         run: |
           cd ui && npm ci && npm run build && cd ..

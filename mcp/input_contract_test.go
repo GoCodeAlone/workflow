@@ -290,3 +290,51 @@ func checkInputContractRefs(value any) error {
 	}
 	return nil
 }
+
+// SDK 1.10 tightened explicit-null handling. Preserve our established
+// no-argument compatibility without weakening required-field or type checks.
+func TestMCPNullArgumentCompatibility(t *testing.T) {
+	cases := []struct {
+		name, tool string
+		raw        json.RawMessage
+		wantError  bool
+	}{
+		{"omitted", "list_module_types", nil, false},
+		{"explicit null", "list_module_types", json.RawMessage("null"), false},
+		{"empty object", "list_module_types", json.RawMessage("{}"), false},
+		{"required omitted", "validate_config", nil, true},
+		{"required null", "validate_config", json.RawMessage("null"), true},
+		{"required empty", "validate_config", json.RawMessage("{}"), true},
+		{"array", "list_module_types", json.RawMessage("[]"), true},
+		{"scalar", "list_module_types", json.RawMessage(`"staging"`), true},
+		{"boolean", "list_module_types", json.RawMessage("false"), true},
+		{"nested null", "validate_config", json.RawMessage(`{"yaml_content":null}`), true},
+	}
+	srv := NewServer("")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			params := map[string]any{"name": tc.tool}
+			if tc.raw != nil {
+				params["arguments"] = tc.raw
+			}
+			request, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(srv.MCPServer().HandleMessage(t.Context(), request))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct {
+				Result *mcp.CallToolResult      `json:"result"`
+				Error  *mcp.JSONRPCErrorDetails `json:"error"`
+			}
+			if err := json.Unmarshal(encoded, &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Error != nil || result.Result == nil || result.Result.IsError != tc.wantError {
+				t.Fatalf("unexpected schema validation outcome: %s", encoded)
+			}
+		})
+	}
+}

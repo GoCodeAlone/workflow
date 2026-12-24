@@ -18,6 +18,10 @@ func RenderCircleCI(p *CIPlan) (map[string]string, error) {
 	if p == nil {
 		return nil, fmt.Errorf("RenderCircleCI: plan is nil")
 	}
+	if err := validateRenderPlan(p); err != nil {
+		return nil, err
+	}
+
 	content, err := renderCircleCIConfig(p)
 	if err != nil {
 		return nil, err
@@ -71,21 +75,21 @@ func renderCircleCIConfig(p *CIPlan) (string, error) {
 		// Plan jobs run on non-default branches (i.e. PRs).
 		fmt.Fprintf(&b, "      - %s:\n", planJob)
 		b.WriteString("          filters:\n            branches:\n")
-		fmt.Fprintf(&b, "              ignore:\n                - %s\n", branch)
+		fmt.Fprintf(&b, "              ignore:\n                - %s\n", renderLiteralYAMLScalar(branch))
 		// Apply jobs run on the default branch, chained via requires:.
 		fmt.Fprintf(&b, "      - %s:\n", applyJob)
 		if prevApply != "" {
 			fmt.Fprintf(&b, "          requires:\n            - %s\n", prevApply)
 		}
 		b.WriteString("          filters:\n            branches:\n")
-		fmt.Fprintf(&b, "              only:\n                - %s\n", branch)
+		fmt.Fprintf(&b, "              only:\n                - %s\n", renderLiteralYAMLScalar(branch))
 		prevApply = applyJob
 	}
 	if p.Smoke != nil {
 		b.WriteString("      - smoke:\n")
 		fmt.Fprintf(&b, "          requires:\n            - %s\n", prevApply)
 		b.WriteString("          filters:\n            branches:\n")
-		fmt.Fprintf(&b, "              only:\n                - %s\n", branch)
+		fmt.Fprintf(&b, "              only:\n                - %s\n", renderLiteralYAMLScalar(branch))
 	}
 
 	return b.String(), nil
