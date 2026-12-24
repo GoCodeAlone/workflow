@@ -23,7 +23,7 @@ GOWORK=off go test ./...
 
 - One feature or bugfix per PR.
 - Update CHANGELOG.md with a Keep-a-Changelog entry.
-- Add tests covering new behavior.
+- Add tests covering new behavior. Follow the upstream [unified behavioral contract tests](https://github.com/GoCodeAlone/workflow/blob/main/docs/testing.md#unified-behavioral-contract-tests) pattern for shared contracts across supported public entrypoints; exercise the actual plugin host/protocol when applicable.
 - Run `GOWORK=off go vet ./...` before pushing.
 
 ## Reporting issues

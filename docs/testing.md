@@ -69,6 +69,157 @@ wfctl test tests/greet_test.yaml
 
 ---
 
+## Unified behavioral contract tests
+
+When one supported behavior is available through more than one public entrypoint
+(for example, a Go library and a declarative Workflow YAML step), define its
+expected behavior once. Run the same case table and assertions against each
+actual entrypoint. This is complementary to unit tests, YAML-only tests, HTTP
+schema tests, and scenario tests; it does not replace them.
+
+1. Identify the promised contract, the real entrypoints and their pinned
+   dependency versions. Trace actual registration and loading, not just a
+   similarly named function. Document intentional differences (for example,
+   a Go caller-owned transaction vs YAML statement-level autocommit). Do not
+   invent another entrypoint or require identical behavior where no common
+   contract is promised.
+2. Define cases with stable names, inputs, initial state, expected outputs,
+   error/denial classification and side effects. Keep setup, assertions and
+   readback in one reusable Go test helper; prefer table-driven tests and
+   existing fixtures over a new testing framework.
+3. Implement thin adapters for invocation only. Each adapter must call the
+   production public boundary: the real exported Go API; parsed YAML with
+   registered modules/steps and engine execution; a CLI command; an HTTP
+   handler/generated client; or the real plugin host over its protocol, as
+   applicable. Normalize only representation differences, not behavior or
+   errors. Do not use the same internal implementation as the invocation
+   target of both adapters.
+4. Give each case/adapter independent owned state, or explicitly reset and
+   verify the same fixture between cases. Parallelize only when the fixture
+   and API support it. Simulate failures deterministically (e.g. hold a real
+   database row lock before sending a cancellation, rather than sleep and
+   hope). Observe durable state independently of the response, including
+   after restart if durability is promised.
+
+### Shared case table and thin adapters
+
+The following is a **schematic** Go test for a decision contract shared by a Go
+API and a YAML step. The adapter and observation types are test-local, not new
+Workflow APIs. The fixture and adapter constructors stand for project-specific
+setup: implement them with the real public API or an actual registered engine
+pipeline. The YAML constructor can use the existing `wftest.New`,
+`wftest.WithYAML`, `wftest.WithPlugin`, and `ExecutePipeline` when testing an
+in-process plugin. A packaged external plugin needs the production loader,
+process and protocol boundary in its integration adapter.
+
+```go
+type decisionCase struct {
+    name, subject, resource string
+    wantAllowed             bool
+    wantEffects             int
+}
+
+type decisionObservation struct {
+    allowed bool
+    effects int // independently read back from the owned fixture
+}
+
+// Each factory opens a clean fixture and registers its cleanup with t.Cleanup.
+// Its adapter fails the test on unexpected infrastructure or invocation errors;
+// expected domain denial is returned as an observation, not an arbitrary error.
+type decisionAdapter func(*testing.T, decisionCase) decisionObservation
+type decisionFactory func(*testing.T) decisionAdapter
+
+func checkDecisionContract(t *testing.T, open decisionFactory) {
+    t.Helper()
+    cases := []decisionCase{
+        {"permitted", "alice", "tenant-a/item", true, 1},
+        {"foreign-tenant", "alice", "tenant-b/item", false, 0},
+        {"default-deny", "unknown", "tenant-a/item", false, 0},
+    }
+    for _, tc := range cases {
+        t.Run(tc.name, func(t *testing.T) {
+            got := open(t)(t, tc)
+            if got.allowed != tc.wantAllowed || got.effects != tc.wantEffects {
+                t.Fatalf("got %+v; want allowed=%v effects=%d",
+                    got, tc.wantAllowed, tc.wantEffects)
+            }
+        })
+    }
+}
+
+func TestGoDecisionContract(t *testing.T) {
+    checkDecisionContract(t, openGoDecisionAdapter)
+}
+
+func TestYAMLDecisionContract(t *testing.T) {
+    checkDecisionContract(t, openYAMLDecisionAdapter)
+}
+```
+
+Both named roots run every case, so adding a vector automatically exercises
+both paths. The real adapters should verify exact rejection/authorization
+classification, not treat a timeout, missing route or unregistered step as
+an expected denial. For equivalent HTTP/CLI/plugin boundaries, use the same
+pattern; keep entrypoint-specific checks (serialization, lifecycle,
+configuration, transactions, protocol negotiation) separate where required.
+
+### What the shared contract should cover
+
+Choose cases according to the behavior and its failure impact:
+
+- Happy path, boundary and invalid inputs, parameter binding, authorization,
+  tenant/resource scoping, default denial and expected failure classification.
+- Output, state transition, downstream effect or absence of an effect, and
+  persistence/readback; test rollback, restart, lease expiry, cleanup,
+  response-loss/idempotency and no duplicate effect when applicable.
+- Concurrency and cancellation: competing transitions, exact ownership,
+  deadlines, uncertain outcomes, recovery, and a healthy subsequent request.
+  Do not interpret an ambiguous transport result as proof of non-execution or
+  safe replay.
+- Compatibility across supported version combinations and migration from
+  representative existing persisted state, not only clean-start fixtures.
+  Add version-aware migration guidance when a released contract changes.
+
+Mocks and recorders remain useful at boundaries *outside* the behavior under
+test (for example a fake upstream HTTP service). Do not replace the plugin,
+database, decision logic or protocol being qualified with a mock and call it
+integration evidence. An in-process `WithPlugin` test proves native
+registration/execution, not external executable loading, gRPC negotiation or a
+packaged release. Exercise those real boundaries when they are part of the
+supported contract.
+
+For database integration, use owned disposable fixtures with the supported
+database engine/version (including PostgreSQL when it is supported), explicit
+UTF-8 encoding where required by the driver, isolated names/schemas and bounded
+connection/transaction lifetimes. Inspect final state and relevant outstanding
+locks, leases, sessions or resources, then clean up only what the test owns.
+A SQLite or mock-only substitute does not qualify PostgreSQL behavior. Keep
+public CI credential-free and use a local emulator or hermetic server for
+external APIs, not customer or production data.
+
+### Running and qualifying
+
+Use the repository's pinned Go/tooling, existing CI jobs and fixtures. For the
+schematic example, the focused selection would be:
+
+```sh
+GOWORK=off go test -race -count=1 -v ./path/to/package \
+  -run '^(TestGoDecisionContract|TestYAMLDecisionContract)$'
+```
+
+Use the actual package, test names and service setup in the owning repository.
+Check that every required named root and applicable subtest actually ran and
+passed (no missing, skipped or failed required tests), especially tests gated by
+a fixture environment variable or build tag. Retain exact test command, version,
+source identity, fixture/engine mode and outcome, distinguishing unavailable
+integration tests from successful tests. Follow the existing pre-push and
+hosted CI gates. Expand coverage incrementally based on affected behavior,
+without creating a second framework, duplicating CI service provisioning or
+blocking unrelated work on future coverage.
+
+---
+
 ## The `wftest` Package
 
 ### Creating a Harness
