@@ -34,18 +34,13 @@ func newSQLiteContractFixture(t *testing.T) sqliteContractFixture {
 	t.Cleanup(cancel)
 
 	dbPath := filepath.Join(t.TempDir(), "sqlite-contract.db")
-	dsn := dbPath + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
-
-	observer, err := sql.Open("sqlite", dsn)
+	// Model an existing pre-upgrade rollback-journal file. The shorthand DSN
+	// historically did not configure modernc SQLite; v1.55+ now applies it.
+	legacy, err := sql.Open("sqlite", dbPath)
 	if err != nil {
-		t.Fatalf("open observer sqlite: %v", err)
+		t.Fatalf("open legacy sqlite file: %v", err)
 	}
-	observer.SetMaxOpenConns(1)
-	t.Cleanup(func() {
-		if err := observer.Close(); err != nil {
-			t.Errorf("close observer sqlite: %v", err)
-		}
-	})
+	t.Cleanup(func() { _ = legacy.Close() })
 
 	schema := `
 		CREATE TABLE records (
@@ -64,11 +59,31 @@ func newSQLiteContractFixture(t *testing.T) sqliteContractFixture {
 			('blocked', 'pending', 0,                0.0,    0, NULL,           X'', NULL, '{}'),
 			('failure', 'pending', 1,                1.5,    1, '',             X'', NULL, '{}'),
 			('ignored', 'pending', 2,                2.5,    0, 'keep',         X'', NULL, '{}'),
-			('cached',  'pending', 42,               3.25,   1, 'cached-value', X'', NULL, '{}');
+			('cached',  'pending', 42,               3.25,   1, 'cached-value', X'', NULL, '{}'),
+			('marker',  'pending', 3,                0.0,    0, NULL, X'', NULL, '{}');
 	`
-	if _, err := observer.ExecContext(ctx, schema); err != nil {
+	if _, err := legacy.ExecContext(ctx, schema); err != nil {
 		t.Fatalf("init sqlite fixture schema: %v", err)
 	}
+	var beforeJournal string
+	if err := legacy.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&beforeJournal); err != nil || beforeJournal != "delete" {
+		t.Fatalf("legacy journal mode = %q err=%v, want delete", beforeJournal, err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dsn := dbPath + "?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=ON"
+	observer, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open observer sqlite: %v", err)
+	}
+	observer.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := observer.Close(); err != nil {
+			t.Errorf("close observer sqlite: %v", err)
+		}
+	})
 
 	return sqliteContractFixture{
 		ctx:      ctx,
@@ -122,10 +137,47 @@ var sqliteContractCommands = []sqliteContractCommand{
 func runSQLiteQueryContract(
 	t *testing.T,
 	f sqliteContractFixture,
+	db *sql.DB,
 	call sqliteContractCall,
 	reopen func(t *testing.T) sqliteContractCall,
 ) {
 	t.Helper()
+
+	t.Run("shorthand-pragmas-on-two-physical-connections", func(t *testing.T) {
+		// Holding the first connection while acquiring the second prevents
+		// database/sql from recycling the same physical session.
+		ctx, cancel := context.WithTimeout(f.ctx, 3*time.Second)
+		defer cancel()
+		first, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer first.Close()
+		second, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer second.Close()
+		for i, conn := range []*sql.Conn{first, second} {
+			var mode, state string
+			var busy, foreignKeys int
+			if err = conn.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+				t.Fatal(err)
+			}
+			if err = conn.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&busy); err != nil {
+				t.Fatal(err)
+			}
+			if err = conn.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+				t.Fatal(err)
+			}
+			if err = conn.QueryRowContext(ctx, "SELECT state FROM records WHERE id='seed'").Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if mode != "wal" || busy != 5000 || foreignKeys != 1 || state != "pending" {
+				t.Fatalf("connection %d: journal=%q busy=%d foreign_keys=%d state=%q", i, mode, busy, foreignKeys, state)
+			}
+		}
+	})
 
 	t.Run("typed-roundtrip-and-empty-blob-vs-null", func(t *testing.T) {
 		res, err := call(f.ctx, sqliteContractCommands[2], "seed")
@@ -196,9 +248,9 @@ func runSQLiteQueryContract(
 		start := time.Now()
 		_, err = call(shortCtx, sqliteContractCommands[1], "should-cancel", "blocked")
 		elapsed := time.Since(start)
-		if err == nil {
+		if !errors.Is(err, context.DeadlineExceeded) {
 			_ = tx.Rollback()
-			t.Fatal("contending write under active SQLite write lock unexpectedly succeeded")
+			t.Fatalf("contending write must report deadline, got %v", err)
 		}
 		if elapsed > 2*time.Second {
 			_ = tx.Rollback()
@@ -209,15 +261,22 @@ func runSQLiteQueryContract(
 			t.Fatalf("observer rollback: %v", err)
 		}
 
-		// A healthy subsequent write must succeed immediately once the lock releases.
-		upd, err := call(f.ctx, sqliteContractCommands[1], "recovered", "blocked")
+		// Never overwrite the canceled row with a recovery write: that could
+		// hide a late mutation. Verify the original row, settle a different
+		// row, and verify both now and again after restart.
+		got, err := call(f.ctx, sqliteContractCommands[2], "blocked")
+		if err != nil || len(got.rows) != 1 || got.rows[0]["state"] != "pending" {
+			t.Fatalf("canceled row = %v, err=%v", got.rows, err)
+		}
+		upd, err := call(f.ctx, sqliteContractCommands[1], "recovered", "marker")
 		if err != nil || upd.affected != 1 {
 			t.Fatalf("recovery update failed: affected=%d err=%v", upd.affected, err)
 		}
-		got, err := call(f.ctx, sqliteContractCommands[2], "blocked")
-		if err != nil || len(got.rows) != 1 || got.rows[0]["state"] != "recovered" {
-			t.Fatalf("blocked row after recovery = %v, err=%v", got.rows, err)
+		got, err = call(f.ctx, sqliteContractCommands[2], "blocked")
+		if err != nil || len(got.rows) != 1 || got.rows[0]["state"] != "pending" {
+			t.Fatalf("canceled row after independent recovery = %v, err=%v", got.rows, err)
 		}
+
 	})
 
 	t.Run("concurrent-wal-reads-and-writes", func(t *testing.T) {
@@ -268,9 +327,25 @@ func runSQLiteQueryContract(
 			t.Fatalf("seed row after restart = %v (err=%v)", gotSeed.rows, err)
 		}
 		gotBlocked, err := reopened(f.ctx, sqliteContractCommands[2], "blocked")
-		if err != nil || len(gotBlocked.rows) != 1 || gotBlocked.rows[0]["state"] != "recovered" {
+		if err != nil || len(gotBlocked.rows) != 1 || gotBlocked.rows[0]["state"] != "pending" {
 			t.Fatalf("blocked row after restart = %v (err=%v)", gotBlocked.rows, err)
 		}
+		gotMarker, err := reopened(f.ctx, sqliteContractCommands[2], "marker")
+		if err != nil || len(gotMarker.rows) != 1 || gotMarker.rows[0]["state"] != "recovered" {
+			t.Fatalf("marker after restart = %v (err=%v)", gotMarker.rows, err)
+		}
+		// Journal mode is a persistent file property, not just per-query
+		// state. Re-open without shorthand and verify the actual mode.
+		plain, err := sql.Open("sqlite", f.dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer plain.Close()
+		var mode string
+		if err := plain.QueryRowContext(f.ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+			t.Fatalf("plain reopened journal = %q err=%v, want wal", mode, err)
+		}
+
 		gotConc, err := reopened(f.ctx, sqliteContractCommands[3], "conc-%")
 		if err != nil || len(gotConc.rows) != 6 {
 			t.Fatalf("conc rows after restart = %d (err=%v), want 6", len(gotConc.rows), err)
@@ -283,8 +358,8 @@ func openGoSQLiteWorkflowDB(t *testing.T, dsn string) *module.WorkflowDatabase {
 	db := module.NewWorkflowDatabase("sqlite-contract", module.DatabaseConfig{
 		Driver:       "sqlite",
 		DSN:          dsn,
-		MaxOpenConns: 1,
-		MaxIdleConns: 1,
+		MaxOpenConns: 2,
+		MaxIdleConns: 2,
 	})
 	if _, err := db.Open(); err != nil {
 		t.Fatalf("open WorkflowDatabase sqlite: %v", err)
@@ -315,7 +390,7 @@ func TestGoDatabase_SQLiteBehaviorContract(t *testing.T) {
 	f := newSQLiteContractFixture(t)
 	db := openGoSQLiteWorkflowDB(t, f.dsn)
 
-	runSQLiteQueryContract(t, f, sqliteGoCall(db), func(t *testing.T) sqliteContractCall {
+	runSQLiteQueryContract(t, f, db.DB(), sqliteGoCall(db), func(t *testing.T) sqliteContractCall {
 		t.Helper()
 		if err := db.Close(); err != nil {
 			t.Fatalf("close before restart: %v", err)
@@ -396,6 +471,116 @@ func TestGoDatabase_SQLiteBehaviorContract(t *testing.T) {
 	})
 }
 
+// Explicit transactions and streaming Rows.Close have no YAML-step equivalent:
+// the shared Go/YAML contract above checks per-statement autocommit. Exercise
+// the actual programmatic database/sql lifecycle on separate rollback-journal
+// files, where a reader can hold a SHARED lock against the final commit.
+func TestGoDatabase_SQLiteRollbackJournalCancellation(t *testing.T) {
+	for _, returning := range []bool{false, true} {
+		name := "commit"
+		if returning {
+			name = "returning-close"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			db := openGoSQLiteWorkflowDB(t, filepath.Join(t.TempDir(), "rollback.db")+"?_pragma=journal_mode(DELETE)&_pragma=busy_timeout(5000)").DB()
+			if _, err := db.ExecContext(ctx, "CREATE TABLE records(id TEXT PRIMARY KEY,state TEXT); INSERT INTO records VALUES('target','pending'),('marker','pending')"); err != nil {
+				t.Fatal(err)
+			}
+			reader, err := db.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			writer, err := db.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			held, err := reader.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer held.Rollback()
+			var state string
+			if err = held.QueryRowContext(ctx, "SELECT state FROM records WHERE id='target'").Scan(&state); err != nil || state != "pending" {
+				t.Fatalf("held reader: state=%q err=%v", state, err)
+			}
+			writeCtx, cancelWrite := context.WithCancel(ctx)
+			defer cancelWrite()
+			var terminal func() error
+			if returning {
+				rows, e := writer.QueryContext(writeCtx, "INSERT INTO records VALUES('new','unexpected') RETURNING id")
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer rows.Close()
+				if !rows.Next() {
+					t.Fatalf("expected first RETURNING row: %v", rows.Err())
+				}
+				var id string
+				if e = rows.Scan(&id); e != nil || id != "new" {
+					t.Fatalf("RETURNING id=%q err=%v", id, e)
+				}
+				terminal = func() error {
+					if e := rows.Close(); e != nil {
+						return e
+					}
+					return rows.Err()
+				}
+			} else {
+				tx, e := writer.BeginTx(writeCtx, nil)
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer tx.Rollback()
+				if _, e = tx.ExecContext(writeCtx, "UPDATE records SET state='unexpected' WHERE id='target'"); e != nil {
+					t.Fatal(e)
+				}
+				terminal = tx.Commit
+			}
+			// Start the cancellation window only after the transaction or
+			// first RETURNING row is ready. The rightful reader remains held
+			// until the terminal operation exits. Allow CI scheduling headroom
+			// but distinguish cancellation from the 5s busy_timeout.
+			timer := time.AfterFunc(200*time.Millisecond, cancelWrite)
+			defer timer.Stop()
+			start := time.Now()
+			err = terminal()
+			elapsed := time.Since(start)
+			if !errors.Is(err, context.Canceled) || elapsed > 3*time.Second {
+				t.Fatalf("terminal elapsed=%v err=%v; want prompt context cancellation", elapsed, err)
+			}
+			if err = held.Rollback(); err != nil {
+				t.Fatal(err)
+			}
+			assertNoMutation := func() {
+				t.Helper()
+				var target string
+				var inserted int
+				if e := writer.QueryRowContext(ctx, "SELECT state FROM records WHERE id='target'").Scan(&target); e != nil {
+					t.Fatal(e)
+				}
+				if e := writer.QueryRowContext(ctx, "SELECT count(*) FROM records WHERE id='new'").Scan(&inserted); e != nil {
+					t.Fatal(e)
+				}
+				if target != "pending" || inserted != 0 {
+					t.Fatalf("canceled operation changed durable state: target=%q inserted=%d", target, inserted)
+				}
+			}
+			assertNoMutation()
+			if _, err = writer.ExecContext(ctx, "UPDATE records SET state='recovered' WHERE id='marker'"); err != nil {
+				t.Fatalf("healthy subsequent write: %v", err)
+			}
+			if err = writer.QueryRowContext(ctx, "SELECT state FROM records WHERE id='marker'").Scan(&state); err != nil || state != "recovered" {
+				t.Fatalf("marker=%q err=%v", state, err)
+			}
+			assertNoMutation()
+		})
+	}
+}
+
 func sqliteContractYAML() string {
 	var b strings.Builder
 	for _, cmd := range sqliteContractCommands {
@@ -472,7 +657,7 @@ func newSQLiteContractEngine(t *testing.T, ctx context.Context, dsn string) (*St
 	if err := engine.LoadPlugin(pluginpipeline.New()); err != nil {
 		t.Fatal(err)
 	}
-	yamlCfg := "modules:\n  - name: contract-db\n    type: database.workflow\n    config:\n      driver: \"sqlite\"\n      dsn: " + strconv.Quote(dsn) + "\n      maxOpenConns: 1\n      maxIdleConns: 1\npipelines:\n" + sqliteContractYAML() + sqliteContractYAMLOnly
+	yamlCfg := "modules:\n  - name: contract-db\n    type: database.workflow\n    config:\n      driver: \"sqlite\"\n      dsn: " + strconv.Quote(dsn) + "\n      maxOpenConns: 2\n      maxIdleConns: 2\npipelines:\n" + sqliteContractYAML() + sqliteContractYAMLOnly
 	cfg, err := config.LoadFromString(yamlCfg)
 	if err != nil {
 		t.Fatalf("sqlite contract YAML parse failed: %v", err)
@@ -528,7 +713,7 @@ func TestYAMLDatabase_SQLiteBehaviorContract(t *testing.T) {
 	f := newSQLiteContractFixture(t)
 	engine, db := newSQLiteContractEngine(t, f.ctx, f.dsn)
 
-	runSQLiteQueryContract(t, f, sqliteYAMLCall(engine), func(t *testing.T) sqliteContractCall {
+	runSQLiteQueryContract(t, f, db.DB(), sqliteYAMLCall(engine), func(t *testing.T) sqliteContractCall {
 		t.Helper()
 		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -541,7 +726,6 @@ func TestYAMLDatabase_SQLiteBehaviorContract(t *testing.T) {
 
 	// Re-open fresh engine for YAML-only cached query and step autocommit assertions.
 	yamlEngine, yamlDB := newSQLiteContractEngine(t, f.ctx, f.dsn)
-	_ = db
 	t.Run("cached-query", func(t *testing.T) {
 		for _, hit := range []bool{false, true} {
 			pc, err := yamlEngine.ExecutePipelineContext(f.ctx, "cached", map[string]any{"id": "cached"})
