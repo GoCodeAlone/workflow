@@ -51,6 +51,10 @@ type Lease struct {
 
 // Acquire waits for a session advisory lock until ctx expires. Budget for
 // one leased pool connection per ownership for as long as the lock is held.
+// A canceled acquisition returns no lease and discards its uncertain session.
+// Driver transport cleanup is bounded; it does not acknowledge remote backend
+// termination. PostgreSQL may still be processing cancellation and releasing
+// session locks after this error returns, particularly on transport failure.
 func Acquire(ctx context.Context, pool *pgxpool.Pool, key int64, mode Mode) (*Lease, error) {
 	acquireSQL, unlockSQL, err := mode.queries()
 	if err != nil {
@@ -75,7 +79,8 @@ func Acquire(ctx context.Context, pool *pgxpool.Pool, key int64, mode Mode) (*Le
 }
 
 // Released is monotonic and reports that ownership has been consumed,
-// including when cleanup discarded the connection. Cancellation before
+// including when cleanup discarded the connection, not necessarily remote
+// backend termination. Cancellation before
 // admission does not consume the lease; arrange a later owning Release.
 func (l *Lease) Released() bool { return l.gate == nil || l.released.Load() }
 
@@ -172,6 +177,8 @@ func discard(conn *pgxpool.Conn) error {
 	// and started asynchronous cancellation. Close then returns without waiting
 	// for that cancellation and transport cleanup. Never report cleanup as
 	// complete until the driver's cleanup finishes or the bound expires.
+	// This confirms client-side closure, not execution of the server's cancel
+	// or termination request; an unreachable backend may retain its locks.
 	closeErr := raw.Close(ctx)
 	select {
 	case <-raw.PgConn().CleanupDone():

@@ -134,6 +134,49 @@ func TestCanaryExactAndRefusals(t *testing.T) {
 		})
 	}
 }
+
+// An aggregate green run must never substitute for the exact independent
+// PostgreSQL race job. Verify both pre-mint and revalidated create paths.
+func TestCanaryRequiresPostgresRace(t *testing.T) {
+	const pgJob = "PostgreSQL race (PG 16)"
+	for _, mode := range []string{"missing", "failed", "skipped", "duplicate"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture()
+			index := -1
+			for i, j := range f.jobs {
+				if j.Name == pgJob {
+					index = i
+					break
+				}
+			}
+			// Also exercise the predecessor verifier against a realistic
+			// successful CI fixture containing the new job.
+			if index < 0 {
+				index = len(f.jobs)
+				f.jobs = append(f.jobs, job{ID: int64(index + 1), RunID: f.run.ID, Attempt: f.run.Attempt, SHA: testSHA, Name: pgJob, Status: "completed", Conclusion: "success"})
+			}
+			switch mode {
+			case "missing":
+				f.jobs = append(f.jobs[:index:index], f.jobs[index+1:]...)
+			case "failed":
+				f.jobs[index].Conclusion = "failure"
+			case "skipped":
+				f.jobs[index].Conclusion = "skipped"
+			case "duplicate":
+				duplicate := f.jobs[index]
+				duplicate.ID = 999
+				f.jobs = append(f.jobs, duplicate)
+			}
+			if _, _, err := verify(context.Background(), f.call, testSHA); err == nil {
+				t.Error("pre-mint accepted invalid PostgreSQL job receipt")
+			}
+			if err := create(context.Background(), f.call, f.call, testSHA, f.run.ID, f.run.Attempt); err == nil || f.posts != 0 {
+				t.Fatalf("create error=%v posts=%d; expected refusal without POST", err, f.posts)
+			}
+		})
+	}
+}
+
 func TestCanaryCancellationAndPreflightBinding(t *testing.T) {
 	f := newFixture()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -156,7 +199,7 @@ func TestCanarySourceContract(t *testing.T) {
 	if fmt.Sprintf("%x", sha256.Sum256(b)) != ciDigest {
 		t.Fatal("CI source drift: review required jobs before updating pin")
 	}
-	for _, s := range []string{"name: Go Mod Tidy", "name: Go Tests", "name: Build", "name: UI Tests", "name: Public Workflow Policy", "go-version: ['1.27.2', '1.27.4']"} {
+	for _, s := range []string{"name: Go Mod Tidy", "name: Go Tests", "name: Build", "name: UI Tests", "name: Public Workflow Policy", "name: PostgreSQL race (PG 16)", "needs: [test, postgres-race]", "run: ./scripts/test-postgres-race.sh 16", `test "${POSTGRES_RESULT}" = success`, "go-version: ['1.27.2', '1.27.4']"} {
 		if !strings.Contains(string(b), s) {
 			t.Fatalf("source contract missing %s", s)
 		}
