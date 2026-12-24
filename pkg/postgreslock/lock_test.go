@@ -3,6 +3,7 @@ package postgreslock
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -101,7 +102,8 @@ func expectExclusiveBlocked(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 
 // Observe the actual backend waiting on this fixture's unique key before
 // cancellation. The rightful owner stays held while the canceled Acquire
-// returns, so a remaining ungranted row cannot be mistaken for a new owner.
+// returns and until its exact backend has exited. Driver cleanup acknowledges
+// closure of client resources, not scheduling of the server cancellation.
 func expectCanceledWaiterCleared(t *testing.T, ctx context.Context, pool *pgxpool.Pool, observer *pgx.Conn, key int64) {
 	t.Helper()
 	wait, cancel := context.WithCancel(ctx)
@@ -111,25 +113,33 @@ func expectCanceledWaiterCleared(t *testing.T, ctx context.Context, pool *pgxpoo
 		lease, err := Acquire(wait, pool, key, Exclusive)
 		if lease != nil {
 			_ = lease.Release(context.Background())
+			done <- errors.New("canceled acquisition returned ownership")
+			return
 		}
 		done <- err
 	}()
-	waiters := func() int {
+	waiters := func() (int, int) {
 		t.Helper()
-		var count int
-		if err := observer.QueryRow(ctx, `SELECT count(*) FROM pg_locks
+		var count, pid int
+		if err := observer.QueryRow(ctx, `SELECT count(*), COALESCE(max(pid),0) FROM pg_locks
 			WHERE locktype='advisory' AND classid::bigint=$1 AND objid::bigint=$2
 			AND objsubid=1 AND NOT granted`,
-			int64(uint64(key)>>32), int64(uint64(key)&0xffffffff)).Scan(&count); err != nil {
+			int64(uint64(key)>>32), int64(uint64(key)&0xffffffff)).Scan(&count, &pid); err != nil {
 			t.Fatal(err)
 		}
-		return count
+		return count, pid
 	}
 	deadline := time.NewTimer(2 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
-	for waiters() != 1 {
+	var pid int
+	for {
+		count, observedPID := waiters()
+		if count == 1 && observedPID > 0 {
+			pid = observedPID
+			break
+		}
 		select {
 		case <-tick.C:
 		case <-deadline.C:
@@ -147,10 +157,49 @@ func expectCanceledWaiterCleared(t *testing.T, ctx context.Context, pool *pgxpoo
 	case <-ctx.Done():
 		t.Fatal("canceled acquisition did not finish")
 	}
-	if got := waiters(); got != 0 {
+	// PostgreSQL may acknowledge the cancel socket before the target backend
+	// processes it. Require backend termination, not merely disappearance of
+	// the wait row (it could otherwise have become a granted lock).
+	cleanup, stop := context.WithTimeout(ctx, 2*time.Second)
+	defer stop()
+	if err := waitForBackendGone(cleanup, observer, pid); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := waiters(); got != 0 {
 		t.Fatalf("canceled acquisition left %d backend advisory waiters", got)
 	}
 	observeExclusive(t, ctx, observer, key, false)
+	// The discarded session must never return to the caller-owned pool.
+	replacement, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replacement.Release()
+	if replacement.Conn().PgConn().PID() == uint32(pid) {
+		t.Fatal("discarded backend returned to pool")
+	}
+}
+
+func waitForBackendGone(ctx context.Context, observer *pgx.Conn, pid int) error {
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	var active bool
+	var locks int
+	for {
+		if err := observer.QueryRow(ctx, `SELECT
+			EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1),
+			(SELECT count(*) FROM pg_locks WHERE pid=$1 AND locktype='advisory')`, pid).Scan(&active, &locks); err != nil {
+			return fmt.Errorf("observe canceled backend %d (last active=%t, advisory locks=%d): %w", pid, active, locks, err)
+		}
+		if !active && locks == 0 {
+			return nil
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return fmt.Errorf("canceled backend %d still present (active=%t, advisory locks=%d): %w", pid, active, locks, ctx.Err())
+		}
+	}
 }
 
 func TestOwnedSessionLive(t *testing.T) {
