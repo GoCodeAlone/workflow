@@ -126,5 +126,13 @@
     "sha256": "6f8df65d2873a6b9e4436a86e6c22e0adff02fed66949e2dff2eccacb94cbaa7",
     "state": "staged",
     "rationale": "Reviewed native socket-only PostgreSQL fixture and exact no-skip race receipt gate; no Docker, provider authentication, or shared database."
+  },
+  {
+    "path": "scripts/release-tag-canary.sh",
+    "workflowPath": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
+    "sha256": "09eaa837bed5e977eb71f275b6c4fb2e1f0ad540f1a137cb475de08a9a6ae3cf",
+    "state": "staged",
+    "rationale": "Exact wrapper transitively pins standalone Go canary source."
   }
 ]
