@@ -35,6 +35,8 @@ type RegistryManifest struct {
 	Private          bool                       `json:"private,omitempty"` // mirrors manifest.json `private` field
 	License          string                     `json:"license"`
 	MinEngineVersion string                     `json:"minEngineVersion,omitempty"`
+	IaCServices      []string                   `json:"iacServices,omitempty"`
+	IaCStateBackends []string                   `json:"iacStateBackends,omitempty"`
 	Repository       string                     `json:"repository,omitempty"`
 	Keywords         []string                   `json:"keywords,omitempty"`
 	Homepage         string                     `json:"homepage,omitempty"`
@@ -74,6 +76,8 @@ type RegistryCapabilities struct {
 	ResourceTypes    []string             `json:"resourceTypes,omitempty"`
 	ServiceMethods   []string             `json:"serviceMethods,omitempty"`
 	WorkflowHandlers []string             `json:"workflowHandlers,omitempty"`
+	IaCStateBackends []string             `json:"iacStateBackends,omitempty"`
+	IaCServices      []string             `json:"iacServices,omitempty"`
 	IaCProvider      *RegistryIaCProvider `json:"iacProvider,omitempty"`
 	BuildHooks       []RegistryBuildHook  `json:"buildHooks,omitempty"`
 	CLICommands      []RegistryCLICommand `json:"cliCommands,omitempty"`

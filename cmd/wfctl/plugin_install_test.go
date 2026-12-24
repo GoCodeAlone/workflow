@@ -1298,18 +1298,37 @@ type compatInstallVersion struct {
 
 func newCompatInstallRegistry(t *testing.T, plugin, manifestVersion string, versions []compatInstallVersion) compatInstallRegistry {
 	t.Helper()
-	archiveData := makeTestTarGz(t, plugin)
-	sum := sha256.Sum256(archiveData)
-	archiveSHA := hex.EncodeToString(sum[:])
+	archives := make(map[string][]byte, len(versions)+1)
+	shas := make(map[string]string, len(versions)+1)
+	addArchive := func(ver string) {
+		if _, ok := archives[ver]; ok {
+			return
+		}
+		data := makeTestTarGzVersioned(t, plugin, ver, []byte("#!/bin/sh\necho "+ver+"\n"))
+		sum := sha256.Sum256(data)
+		archives[ver] = data
+		shas[ver] = hex.EncodeToString(sum[:])
+	}
+	addArchive(manifestVersion)
+	for _, v := range versions {
+		addArchive(v.Version)
+	}
 	var serverURL string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/downloads/"):
-			_, _ = w.Write(archiveData)
+			name := strings.TrimPrefix(r.URL.Path, "/downloads/"+plugin+"-")
+			ver := strings.TrimSuffix(name, ".tar.gz")
+			data, ok := archives[ver]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write(data)
 		case r.URL.Path == "/plugins/"+plugin+"/manifest.json":
-			writeCompatRegistryManifest(t, w, plugin, manifestVersion, serverURL, archiveSHA)
+			writeCompatRegistryManifest(t, w, plugin, manifestVersion, serverURL, shas[manifestVersion])
 		case r.URL.Path == "/compatibility/"+plugin+"/index.json":
-			writeCompatRegistryIndex(t, w, plugin, serverURL, archiveSHA, versions)
+			writeCompatRegistryIndex(t, w, plugin, serverURL, shas, versions)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1341,7 +1360,7 @@ func writeCompatRegistryManifest(t *testing.T, w http.ResponseWriter, plugin, ve
 	_, _ = w.Write(data)
 }
 
-func writeCompatRegistryIndex(t *testing.T, w http.ResponseWriter, plugin, baseURL, archiveSHA string, versions []compatInstallVersion) {
+func writeCompatRegistryIndex(t *testing.T, w http.ResponseWriter, plugin, baseURL string, archiveSHAs map[string]string, versions []compatInstallVersion) {
 	t.Helper()
 	idx := PluginVersionIndex{
 		Plugin: plugin,
@@ -1350,6 +1369,7 @@ func writeCompatRegistryIndex(t *testing.T, w http.ResponseWriter, plugin, baseU
 		},
 	}
 	for _, v := range versions {
+		archiveSHA := archiveSHAs[v.Version]
 		ev := resolverEvidence(v.Version, "v0.51.2", v.Status)
 		ev.Plugin = plugin
 		ev.OS = runtime.GOOS
