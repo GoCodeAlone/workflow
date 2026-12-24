@@ -71,6 +71,7 @@ of all HTTP endpoints defined in the config.
 Examples:
   wfctl api extract config.yaml
   wfctl api extract -format yaml -output openapi.yaml config.yaml
+  wfctl api extract -response-contract responses.json -output openapi.json config.yaml
   wfctl api extract -title "My API" -version "2.0.0" config.yaml
   wfctl api extract -server https://api.example.com config.yaml
 

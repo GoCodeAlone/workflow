@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/GoCodeAlone/workflow/config"
 	"github.com/GoCodeAlone/workflow/module"
+	"gopkg.in/yaml.v3"
 )
 
 const responseContractFixture = `# Synthetic extraction input only. No modules, plugins, imports or credentials.
@@ -110,15 +112,29 @@ func responseContractWrite(t *testing.T, dir, name string, data []byte) string {
 
 func responseContractRun(t *testing.T, fixture string, contract []byte) []byte {
 	t.Helper()
+	return responseContractRunWithFormat(t, fixture, contract, "json", true)
+}
+
+func responseContractRunWithFormat(t *testing.T, fixture string, contract []byte, format string, includeSchemas bool) []byte {
+	t.Helper()
 	dir := t.TempDir()
 	input := responseContractWrite(t, dir, "config.yaml", []byte(fixture))
-	output := filepath.Join(dir, "openapi.json")
-	args := []string{"-output", output}
+	ext := "json"
+	if format == "yaml" {
+		ext = "yaml"
+	}
+	output := filepath.Join(dir, "openapi."+ext)
+	args := []string{
+		"extract",
+		"-format", format,
+		fmt.Sprintf("-include-schemas=%t", includeSchemas),
+		"-output", output,
+	}
 	if contract != nil {
 		path := responseContractWrite(t, dir, "contract.json", contract)
 		args = append(args, "-response-contract", path)
 	}
-	if err := runAPIExtract(append(args, input)); err != nil {
+	if err := runAPI(append(args, input)); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(output)
@@ -128,40 +144,292 @@ func responseContractRun(t *testing.T, fixture string, contract []byte) []byte {
 	return data
 }
 
-func TestRunAPIExtractResponseContractSelectedResponses(t *testing.T) {
-	baseline := responseContractRun(t, responseContractFixture, nil)
-	for _, target := range []struct {
-		name, path, status string
-	}{
-		{"early_error_200", "/fixtures/extract/early-error", "200"},
-		{"workflow_call_200", "/fixtures/extract/workflow-call", "200"},
-		{"early_error_400", "/fixtures/extract/early-error", "400"},
-	} {
-		t.Run(target.name, func(t *testing.T) {
-			contract := responseContractTestDocument(target.path, "post", target.status, responseContractSuccess)
-			actual := responseContractRun(t, responseContractFixture, contract)
-			var expected module.OpenAPISpec
-			if err := json.Unmarshal(baseline, &expected); err != nil {
-				t.Fatal(err)
-			}
-			var response module.OpenAPIResponse
-			if err := json.Unmarshal([]byte(responseContractSuccess), &response); err != nil {
-				t.Fatal(err)
-			}
-			expected.Paths[target.path].Post.Responses[target.status] = &response
-			want, err := json.MarshalIndent(&expected, "", "  ")
-			if err != nil {
-				t.Fatal(err)
-			}
-			want = append(want, '\n')
-			if !bytes.Equal(actual, want) {
-				t.Fatal("selected response differs or an unselected field changed")
-			}
-			if again := responseContractRun(t, responseContractFixture, contract); !bytes.Equal(actual, again) {
-				t.Fatal("contract output is not deterministic")
-			}
-		})
+func responseContractOperationForTest(path *module.OpenAPIPath, method string) *module.OpenAPIOperation {
+	if path == nil {
+		return nil
 	}
+	switch method {
+	case "get":
+		return path.Get
+	case "post":
+		return path.Post
+	case "put":
+		return path.Put
+	case "delete":
+		return path.Delete
+	case "patch":
+		return path.Patch
+	case "options":
+		return path.Options
+	}
+	return nil
+}
+
+// authoredContractEntrypoint invokes a real public entrypoint (exported Go API
+// or wfctl CLI in JSON or YAML format) and returns the resulting OpenAPISpec
+// and raw encoded document, or an error on rejection.
+type authoredContractEntrypoint func(t *testing.T, fixtureYAML string, contract []byte, includeSchemas bool) (*module.OpenAPISpec, []byte, error)
+
+func invokeGoAPIResponseContract(t *testing.T, fixtureYAML string, contract []byte, includeSchemas bool) (*module.OpenAPISpec, []byte, error) {
+	t.Helper()
+	cfg, err := config.LoadFromString(fixtureYAML)
+	if err != nil {
+		return nil, nil, err
+	}
+	apiTitle := extractTitleFromConfig(cfg)
+	if apiTitle == "" {
+		apiTitle = "Workflow API"
+	}
+	gen := module.NewOpenAPIGenerator("api-extract", module.OpenAPIGeneratorConfig{
+		Title:   apiTitle,
+		Version: "1.0.0",
+	})
+	gen.BuildSpec(cfg.Workflows)
+	if len(cfg.Pipelines) > 0 {
+		pipelineRoutes := extractPipelineRoutes(cfg.Pipelines, includeSchemas, gen)
+		if len(pipelineRoutes) > 0 {
+			gen.BuildSpecFromRoutes(appendToExistingSpec(gen, pipelineRoutes))
+		}
+	}
+	if includeSchemas {
+		gen.ApplySchemas()
+	}
+	if contract != nil {
+		if err := gen.ApplyResponseContract(cfg, contract); err != nil {
+			return nil, nil, err
+		}
+	}
+	spec := gen.GetSpec()
+	encoded, err := json.MarshalIndent(spec, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return spec, append(encoded, '\n'), nil
+}
+
+func invokeCLIResponseContract(format string) authoredContractEntrypoint {
+	return func(t *testing.T, fixtureYAML string, contract []byte, includeSchemas bool) (*module.OpenAPISpec, []byte, error) {
+		t.Helper()
+		dir := t.TempDir()
+		input := responseContractWrite(t, dir, "config.yaml", []byte(fixtureYAML))
+		output := filepath.Join(dir, "openapi."+format)
+		args := []string{
+			"extract",
+			"-format", format,
+			fmt.Sprintf("-include-schemas=%t", includeSchemas),
+			"-output", output,
+		}
+		if contract != nil {
+			path := responseContractWrite(t, dir, "contract.json", contract)
+			args = append(args, "-response-contract", path)
+		}
+		if err := runAPI(append(args, input)); err != nil {
+			return nil, nil, err
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			return nil, nil, err
+		}
+		var spec module.OpenAPISpec
+		switch format {
+		case "yaml":
+			if err := yaml.Unmarshal(data, &spec); err != nil {
+				return nil, nil, fmt.Errorf("unmarshal yaml spec: %w", err)
+			}
+		default:
+			if err := json.Unmarshal(data, &spec); err != nil {
+				return nil, nil, fmt.Errorf("unmarshal json spec: %w", err)
+			}
+		}
+		return &spec, data, nil
+	}
+}
+
+// runAuthoredResponseContractSuite executes one shared behavioral contract
+// across every real supported entrypoint (Go library API, CLI JSON, CLI YAML).
+func runAuthoredResponseContractSuite(t *testing.T, invoke authoredContractEntrypoint) {
+	t.Helper()
+
+	t.Run("selected-responses-replace-only-targeted-entries", func(t *testing.T) {
+		baselineSpec, _, err := invoke(t, responseContractFixture, nil, true)
+		if err != nil {
+			t.Fatalf("baseline failed: %v", err)
+		}
+		baselineJSON, err := json.Marshal(baselineSpec)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, target := range []struct {
+			name, path, method, status, authored string
+		}{
+			{"early_error_200", "/fixtures/extract/early-error", "post", "200", responseContractSuccess},
+			{"workflow_call_200", "/fixtures/extract/workflow-call", "post", "200", responseContractSuccess},
+			{"early_error_400", "/fixtures/extract/early-error", "post", "400", responseContractSuccess},
+			{"workflow_route_description_only", "/untouched", "get", "200", `{"description":"No content"}`},
+		} {
+			t.Run(target.name, func(t *testing.T) {
+				contract := responseContractTestDocument(target.path, target.method, target.status, target.authored)
+				actualSpec, actualRaw, err := invoke(t, responseContractFixture, contract, true)
+				if err != nil {
+					t.Fatalf("contract apply failed: %v", err)
+				}
+
+				var expected module.OpenAPISpec
+				if err := json.Unmarshal(baselineJSON, &expected); err != nil {
+					t.Fatal(err)
+				}
+				var response module.OpenAPIResponse
+				if err := json.Unmarshal([]byte(target.authored), &response); err != nil {
+					t.Fatal(err)
+				}
+				op := responseContractOperationForTest(expected.Paths[target.path], target.method)
+				op.Responses[target.status] = &response
+
+				wantCanon, err := json.Marshal(&expected)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gotCanon, err := json.Marshal(actualSpec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(gotCanon, wantCanon) {
+					t.Fatalf("selected response differs or an unselected field changed:\ngot:  %s\nwant: %s", gotCanon, wantCanon)
+				}
+
+				// Deterministic across repeated invocations.
+				_, againRaw, err := invoke(t, responseContractFixture, contract, true)
+				if err != nil {
+					t.Fatalf("second invocation failed: %v", err)
+				}
+				if !bytes.Equal(actualRaw, againRaw) {
+					t.Fatal("contract output is not deterministic")
+				}
+			})
+		}
+	})
+
+	t.Run("include-schemas-false-still-applies-authored-response", func(t *testing.T) {
+		contract := responseContractTestDocument("/fixtures/extract/early-error", "post", "200", responseContractSuccess)
+		spec, _, err := invoke(t, responseContractFixture, contract, false)
+		if err != nil {
+			t.Fatalf("include-schemas=false failed: %v", err)
+		}
+		resp := spec.Paths["/fixtures/extract/early-error"].Post.Responses["200"]
+		if resp == nil || resp.Description != "Authored success" {
+			t.Fatalf("expected authored response with include-schemas=false, got %+v", resp)
+		}
+		schema := resp.Content["application/json"].Schema
+		if schema == nil || schema.Properties["currency_evidence"] == nil || !schema.Properties["currency_evidence"].Nullable {
+			t.Fatalf("expected nullable currency_evidence property, got %+v", schema)
+		}
+	})
+
+	t.Run("supported-methods-and-schema-features", func(t *testing.T) {
+		const authored = `{"description":"Authored list","content":{"application/json":{"schema":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","format":"uuid","description":"identifier"},"count":{"type":"integer","format":"int64"},"ratio":{"type":"number","format":"double"}},"required":["id"]}}}}}`
+		for _, method := range []string{"get", "post", "put", "delete", "patch", "options"} {
+			t.Run(method, func(t *testing.T) {
+				fixture := fmt.Sprintf("workflows:\n  http:\n    routes:\n      - method: %s\n        path: /fixtures/schema\n        summary: Keep metadata\n", strings.ToUpper(method))
+				spec, _, err := invoke(t, fixture, responseContractTestDocument("/fixtures/schema", method, "200", authored), true)
+				if err != nil {
+					t.Fatalf("%s failed: %v", method, err)
+				}
+				op := responseContractOperationForTest(spec.Paths["/fixtures/schema"], method)
+				if op == nil || op.Summary != "Keep metadata" || op.Responses["200"].Description != "Authored list" {
+					t.Fatal("authored response or operation metadata missing")
+				}
+				var expected module.OpenAPIResponse
+				if err := json.Unmarshal([]byte(authored), &expected); err != nil {
+					t.Fatal(err)
+				}
+				want, err := json.Marshal(&expected)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := json.Marshal(op.Responses["200"])
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("supported schema changed: %s", got)
+				}
+			})
+		}
+	})
+
+	t.Run("validation-rejections", func(t *testing.T) {
+		valid := responseContractTestDocument("/fixtures/extract/early-error", "post", "200", responseContractSuccess)
+		ambiguous := responseContractFixture + `    # A second declaration of the selected pipeline route.
+      - method: POST
+        path: /fixtures/extract/early-error
+`
+		partialSecondMissing := []byte(fmt.Sprintf(
+			`{"openapi":"3.0.3","paths":{"/fixtures/extract/early-error":{"post":{"responses":{"200":%s}}},"/missing":{"post":{"responses":{"200":%s}}}}}`,
+			responseContractSuccess, responseContractSuccess,
+		))
+		for _, tc := range []struct {
+			name    string
+			data    []byte
+			fixture string
+		}{
+			{name: "empty", data: []byte("")},
+			{name: "malformed", data: []byte("{")},
+			{name: "duplicate_root", data: []byte(strings.Replace(string(valid), `"openapi":"3.0.3"`, `"openapi":"3.0.3","openapi":"3.0.3"`, 1))},
+			{name: "duplicate_nested", data: []byte(strings.Replace(string(valid), `"nullable":true`, `"nullable":true,"nullable":false`, 1))},
+			{name: "reference", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"No references","content":{"application/json":{"schema":{"$ref":"https://example.invalid/schema"}}}}`)},
+			{name: "unknown_route", data: responseContractTestDocument("/missing", "post", "200", responseContractSuccess)},
+			{name: "partial_missing_second_route", data: partialSecondMissing},
+			{name: "method_case", data: responseContractTestDocument("/fixtures/extract/early-error", "POST", "200", responseContractSuccess)},
+			{name: "unknown_status", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "201", responseContractSuccess)},
+			{name: "wildcard_status", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "2XX", responseContractSuccess)},
+			{name: "unsupported_media", data: []byte(strings.Replace(string(valid), "application/json", "text/plain", 1))},
+			{name: "invalid_utf8", data: append(append([]byte(nil), valid...), 0xff)},
+			{name: "wrong_openapi", data: []byte(strings.Replace(string(valid), "3.0.3", "3.1.0", 1))},
+			{name: "empty_paths", data: []byte(`{"openapi":"3.0.3","paths":{}}`)},
+			{name: "unsupported_root_member", data: []byte(`{"openapi":"3.0.3","paths":{},"components":{}}`)},
+			{name: "query_path", data: responseContractTestDocument("/fixtures/extract/early-error?secret=no", "post", "200", responseContractSuccess)},
+			{name: "empty_responses", data: []byte(`{"openapi":"3.0.3","paths":{"/fixtures/extract/early-error":{"post":{"responses":{}}}}}`)},
+			{name: "unsupported_operation_member", data: []byte(`{"openapi":"3.0.3","paths":{"/fixtures/extract/early-error":{"post":{"summary":"not authored here","responses":{}}}}}`)},
+			{name: "empty_description", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":" "}`)},
+			{name: "unsupported_response_member", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","headers":{}}`)},
+			{name: "unsupported_media_member", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","content":{"application/json":{"schema":{"type":"string"},"example":"no"}}}`)},
+			{name: "unsupported_schema_type", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","content":{"application/json":{"schema":{"type":"null"}}}}`)},
+			{name: "invalid_nullable", data: []byte(strings.Replace(string(valid), `"nullable":true`, `"nullable":"true"`, 1))},
+			{name: "invalid_format", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"boolean","format":"uuid"`, 1))},
+			{name: "invalid_properties", data: []byte(strings.Replace(string(valid), `"type":"object","properties"`, `"type":"string","properties"`, 1))},
+			{name: "required_not_array", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":"ok"`, 1))},
+			{name: "required_duplicate", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":["ok","ok"]`, 1))},
+			{name: "required_undeclared", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":["missing"]`, 1))},
+			{name: "array_without_items", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"array"`, 1))},
+			{name: "items_on_nonarray", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"boolean","items":{"type":"string"}`, 1))},
+			{name: "trailing", data: append(append([]byte(nil), valid...), []byte(" {}")...)},
+			{name: "too_deep", data: []byte(strings.Repeat(`{"x":`, module.OpenAPIResponseContractMaxDepth+1) + "null" + strings.Repeat("}", module.OpenAPIResponseContractMaxDepth+1))},
+			{name: "too_large", data: []byte(strings.Repeat(" ", module.OpenAPIResponseContractMaxBytes+1))},
+			{name: "null_schema", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"Null","content":{"application/json":{"schema":null}}}`)},
+			{name: "unknown_schema_field", data: []byte(strings.Replace(string(valid), `"nullable":true`, `"nullable":true,"oneOf":[]`, 1))},
+			{name: "duplicate_source_route", data: valid, fixture: ambiguous},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fixture := responseContractFixture
+				if tc.fixture != "" {
+					fixture = tc.fixture
+				}
+				if _, _, err := invoke(t, fixture, tc.data, true); err == nil {
+					t.Fatalf("invalid contract %s was accepted", tc.name)
+				}
+			})
+		}
+	})
+}
+
+func TestAuthoredResponseContract_GoAPI(t *testing.T) {
+	runAuthoredResponseContractSuite(t, invokeGoAPIResponseContract)
+}
+
+func TestAuthoredResponseContract_CLI_JSON(t *testing.T) {
+	runAuthoredResponseContractSuite(t, invokeCLIResponseContract("json"))
+}
+
+func TestAuthoredResponseContract_CLI_YAML(t *testing.T) {
+	runAuthoredResponseContractSuite(t, invokeCLIResponseContract("yaml"))
 }
 
 func TestRunAPIExtractResponseContractNoFlagGolden(t *testing.T) {
@@ -174,70 +442,35 @@ func TestRunAPIExtractResponseContractNoFlagGolden(t *testing.T) {
 
 func TestRunAPIExtractResponseContractRejectsBeforeOutput(t *testing.T) {
 	valid := responseContractTestDocument("/fixtures/extract/early-error", "post", "200", responseContractSuccess)
-	ambiguous := responseContractFixture + `    # A second declaration of the selected pipeline route.
-      - method: POST
-        path: /fixtures/extract/early-error
-`
 	for _, tc := range []struct {
 		name     string
 		data     []byte
-		fixture  string
 		repeated bool
+		empty    bool
 	}{
 		{name: "malformed", data: []byte("{")},
-		{name: "duplicate_root", data: []byte(strings.Replace(string(valid), `"openapi":"3.0.3"`, `"openapi":"3.0.3","openapi":"3.0.3"`, 1))},
-		{name: "duplicate_nested", data: []byte(strings.Replace(string(valid), `"nullable":true`, `"nullable":true,"nullable":false`, 1))},
-		{name: "reference", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"No references","content":{"application/json":{"schema":{"$ref":"https://example.invalid/schema"}}}}`)},
 		{name: "unknown_route", data: responseContractTestDocument("/missing", "post", "200", responseContractSuccess)},
-		{name: "method_case", data: responseContractTestDocument("/fixtures/extract/early-error", "POST", "200", responseContractSuccess)},
-		{name: "unknown_status", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "201", responseContractSuccess)},
-		{name: "wildcard_status", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "2XX", responseContractSuccess)},
-		{name: "unsupported_media", data: []byte(strings.Replace(string(valid), "application/json", "text/plain", 1))},
-		{name: "invalid_utf8", data: append(append([]byte(nil), valid...), 0xff)},
-		{name: "wrong_openapi", data: []byte(strings.Replace(string(valid), "3.0.3", "3.1.0", 1))},
-		{name: "empty_paths", data: []byte(`{"openapi":"3.0.3","paths":{}}`)},
-		{name: "unsupported_root_member", data: []byte(`{"openapi":"3.0.3","paths":{},"components":{}}`)},
-		{name: "query_path", data: responseContractTestDocument("/fixtures/extract/early-error?secret=no", "post", "200", responseContractSuccess)},
-		{name: "empty_responses", data: []byte(`{"openapi":"3.0.3","paths":{"/fixtures/extract/early-error":{"post":{"responses":{}}}}}`)},
-		{name: "unsupported_operation_member", data: []byte(`{"openapi":"3.0.3","paths":{"/fixtures/extract/early-error":{"post":{"summary":"not authored here","responses":{}}}}}`)},
-		{name: "empty_description", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":" "}`)},
-		{name: "unsupported_response_member", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","headers":{}}`)},
-		{name: "unsupported_media_member", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","content":{"application/json":{"schema":{"type":"string"},"example":"no"}}}`)},
-		{name: "unsupported_schema_type", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"invalid","content":{"application/json":{"schema":{"type":"null"}}}}`)},
-		{name: "invalid_nullable", data: []byte(strings.Replace(string(valid), `"nullable":true`, `"nullable":"true"`, 1))},
-		{name: "invalid_format", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"boolean","format":"uuid"`, 1))},
-		{name: "invalid_properties", data: []byte(strings.Replace(string(valid), `"type":"object","properties"`, `"type":"string","properties"`, 1))},
-		{name: "required_not_array", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":"ok"`, 1))},
-		{name: "required_duplicate", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":["ok","ok"]`, 1))},
-		{name: "required_undeclared", data: []byte(strings.Replace(string(valid), `"required":["ok"]`, `"required":["missing"]`, 1))},
-		{name: "array_without_items", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"array"`, 1))},
-		{name: "items_on_nonarray", data: []byte(strings.Replace(string(valid), `"type":"boolean"`, `"type":"boolean","items":{"type":"string"}`, 1))},
-
-		{name: "trailing", data: append(append([]byte(nil), valid...), []byte(" {}")...)},
-		{name: "too_deep", data: []byte(strings.Repeat(`{"x":`, responseContractMaxDepth+1) + "null" + strings.Repeat("}", responseContractMaxDepth+1))},
-		{name: "too_large", data: []byte(strings.Repeat(" ", responseContractMaxBytes+1))},
-		{name: "null_schema", data: responseContractTestDocument("/fixtures/extract/early-error", "post", "200", `{"description":"Null","content":{"application/json":{"schema":null}}}`)},
-		{name: "unknown_schema_field", data: []byte(strings.Replace(string(valid), `"nullable":true`, `"nullable":true,"oneOf":[]`, 1))},
-		{name: "duplicate_source_route", data: valid, fixture: ambiguous},
 		{name: "repeated_flag", data: valid, repeated: true},
+		{name: "empty_flag", data: valid, empty: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, preexisting := range []bool{false, true} {
 				dir := t.TempDir()
-				fixture := responseContractFixture
-				if tc.fixture != "" {
-					fixture = tc.fixture
-				}
-				input := responseContractWrite(t, dir, "config.yaml", []byte(fixture))
+				input := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
 				contract := responseContractWrite(t, dir, "contract.json", tc.data)
 				output := filepath.Join(dir, "openapi.json")
 				const sentinel = "preserve existing output\n"
 				if preexisting {
 					responseContractWrite(t, dir, "openapi.json", []byte(sentinel))
 				}
-				args := []string{"-output", output, "-response-contract", contract}
-				if tc.repeated {
-					args = append(args, "-response-contract", contract)
+				var args []string
+				if tc.empty {
+					args = []string{"-output", output, "-response-contract", " "}
+				} else {
+					args = []string{"-output", output, "-response-contract", contract}
+					if tc.repeated {
+						args = append(args, "-response-contract", contract)
+					}
 				}
 				if err := runAPIExtract(append(args, input)); err == nil {
 					t.Fatal("invalid contract was accepted")
@@ -298,45 +531,6 @@ func TestRunAPIExtractResponseContractRejectsOutputAlias(t *testing.T) {
 	}
 }
 
-func TestRunAPIExtractResponseContractSupportedMethodsAndSchemas(t *testing.T) {
-	for _, method := range []string{"get", "put", "delete", "patch", "options"} {
-		t.Run(method, func(t *testing.T) {
-			fixture := fmt.Sprintf("workflows:\n  http:\n    routes:\n      - method: %s\n        path: /fixtures/schema\n        summary: Keep metadata\n", strings.ToUpper(method))
-			const authored = `{"description":"Authored list","content":{"application/json":{"schema":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","format":"uuid","description":"identifier"},"count":{"type":"integer","format":"int64"},"ratio":{"type":"number","format":"double"}},"required":["id"]}}}}}`
-			data := responseContractRun(t, fixture, responseContractTestDocument("/fixtures/schema", method, "200", authored))
-			var spec module.OpenAPISpec
-			if err := json.Unmarshal(data, &spec); err != nil {
-				t.Fatal(err)
-			}
-			op := responseContractOperation(spec.Paths["/fixtures/schema"], method)
-			if op == nil || op.Summary != "Keep metadata" || op.Responses["200"].Description != "Authored list" {
-				t.Fatal("authored response or operation metadata missing")
-			}
-			var expected module.OpenAPIResponse
-			if err := json.Unmarshal([]byte(authored), &expected); err != nil {
-				t.Fatal(err)
-			}
-			want, err := json.Marshal(&expected)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := json.Marshal(op.Responses["200"])
-			if err != nil || !bytes.Equal(got, want) {
-				t.Fatalf("supported schema changed: %s", got)
-			}
-		})
-	}
-	data := responseContractRun(t, responseContractFixture, responseContractTestDocument("/untouched", "get", "200", `{"description":"No content"}`))
-	var spec module.OpenAPISpec
-	if err := json.Unmarshal(data, &spec); err != nil {
-		t.Fatal(err)
-	}
-	response := spec.Paths["/untouched"].Get.Responses["200"]
-	if response.Description != "No content" || len(response.Content) != 0 {
-		t.Fatal("description-only authored response changed")
-	}
-}
-
 func TestRunAPIExtractResponseContractInvalidInputFilePreservesOutput(t *testing.T) {
 	dir := t.TempDir()
 	fixture := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
@@ -349,5 +543,48 @@ func TestRunAPIExtractResponseContractInvalidInputFilePreservesOutput(t *testing
 		if err != nil || string(content) != "unchanged" {
 			t.Fatal("invalid input changed output")
 		}
+	}
+}
+
+func TestRunAPIExtractResponseContractStdoutJSONAndYAML(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := responseContractWrite(t, dir, "config.yaml", []byte(responseContractFixture))
+	contractPath := responseContractWrite(t, dir, "contract.json",
+		responseContractTestDocument("/fixtures/extract/workflow-call", "post", "200", responseContractSuccess))
+
+	for _, format := range []string{"json", "yaml"} {
+		t.Run(format, func(t *testing.T) {
+			oldStdout := os.Stdout
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.Stdout = w
+			runErr := runAPI([]string{"extract", "-format", format, "-response-contract", contractPath, cfgPath})
+			w.Close()
+			os.Stdout = oldStdout
+			out, readErr := io.ReadAll(r)
+			r.Close()
+			if runErr != nil {
+				t.Fatalf("runAPI(%s stdout): %v", format, runErr)
+			}
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			var spec module.OpenAPISpec
+			if format == "yaml" {
+				if err := yaml.Unmarshal(out, &spec); err != nil {
+					t.Fatalf("decode yaml stdout: %v", err)
+				}
+			} else {
+				if err := json.Unmarshal(out, &spec); err != nil {
+					t.Fatalf("decode json stdout: %v", err)
+				}
+			}
+			resp := spec.Paths["/fixtures/extract/workflow-call"].Post.Responses["200"]
+			if resp == nil || resp.Description != "Authored success" {
+				t.Fatalf("%s stdout missing authored response: %+v", format, resp)
+			}
+		})
 	}
 }
