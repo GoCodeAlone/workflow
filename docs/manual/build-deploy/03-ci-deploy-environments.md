@@ -13,8 +13,6 @@ ci:
       staging:
         provider: do-app-platform
         requireApproval: false
-        preDeploy:
-          - wfctl ci run --phase migrate --env staging
         healthCheck:
           path: /healthz
           timeout: 30s
@@ -35,8 +33,17 @@ ci:
 | `region` | string | — | Cloud region |
 | `strategy` | string | — | Rollout strategy: `rolling`, `blue-green`, `canary` |
 | `requireApproval` | bool | false | Require manual approval before deploy (GitHub environment protection) |
-| `preDeploy` | string[] | — | Commands run before the deploy step |
+| `preDeploy` | string[] | — | Pre-deploy steps; a failure or cancellation stops deployment |
 | `healthCheck` | HealthCheck | — | Endpoint to poll after deploy |
+
+**Pre-deploy execution:** `wfctl ci run --phase deploy` stops before loading the
+deployment provider if a configured pre-deploy step fails or is canceled.
+`--dry-run` lists these steps without running them. The existing runtime calls
+`wfctl infra apply --step <entry>`, which does not currently have a supported
+`--step` flag; do not rely on this field to apply database migrations. Use
+`wfctl migrations validate`, `wfctl migrations up`, and the CI migration guard
+for configured migrations. Execution of arbitrary shell commands is not
+introduced by the pre-deploy failure-handling correction.
 
 ---
 
@@ -76,7 +83,7 @@ deploy-staging:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       with:
         ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-    - uses: GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1
+    - uses: GoCodeAlone/setup-wfctl@4a3e8d3ec34557eabe95a04e964f50e1d9d06ac1 # v1.1.5
     - run: wfctl ci run --phase deploy --env staging
 ```
 
@@ -97,7 +104,7 @@ repair-staging-migrations:
   runs-on: ubuntu-latest
   steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-    - uses: GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1
+    - uses: GoCodeAlone/setup-wfctl@4a3e8d3ec34557eabe95a04e964f50e1d9d06ac1 # v1.1.5
     - run: |
         wfctl migrate repair-dirty --config infra.yaml --env staging \
           --database app-db \

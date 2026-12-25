@@ -301,6 +301,24 @@ grep_workflow_files_at() {
 grep_workflow_files() {
   grep_workflow_files_at "${repo_root}" "$@"
 }
+# The trusted analyzer above validates the reviewed canary's exact context,
+# private-key leaf, and absence of duplicate secret references. This additional
+# textual screen accepts only its single exact path/line, never other matches.
+grep_unreviewed_workflow_authority() {
+  local matches status=0
+  matches="$(grep_workflow_files -EH -- "$1")" || status=$?
+  if [[ "${status}" -gt 1 ]]; then
+    exit "${status}"
+  fi
+  if [[ "${status}" -eq 1 && -z "${matches}" ]]; then
+    return 1
+  fi
+  if [[ "${status}" -eq 0 && "${matches}" == './release-tag-canary.yml:          private-key: ${{ secrets.WORKFLOW_RELEASE_APP_PRIVATE_KEY }}' ]]; then
+    return 1
+  fi
+  printf '%s\n' "${matches}"
+  return 0
+}
 workflow_match_count_at() {
   local workflow_repo_root="$1"
   local pattern="$2"
@@ -416,7 +434,7 @@ grep -Fq -- '.type == "deletion"' "${protection_verifier}"
 grep -Fq -- '.actor_type == "OrganizationAdmin"' "${protection_verifier}"
 grep -Fq -- 'git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main' "${repo_root}/.github/workflows/release.yml"
 grep -Fq -- 'git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main' "${repo_root}/.github/workflows/release.yml"
-if grep_workflow_files -EnH -- \
+if grep_unreviewed_workflow_authority \
   'repo_dispatch_token|notify-workflow-registry|peter-evans/repository-dispatch|secrets\.|secrets\[' \
   || grep_files_fail_closed "public workflow allowlists" -EnH -- \
     'repo_dispatch_token|notify-workflow-registry|peter-evans/repository-dispatch' \
@@ -2581,6 +2599,10 @@ assert_exact_mutation_rejected() {
   cp "${workflow}" "${mutation_backup}"
   sed -i.bak -e "${sed_expression}" "${workflow}"
   rm -f "${workflow}.bak"
+  if cmp -s "${mutation_backup}" "${workflow}"; then
+    echo "exact workflow mutation did not change bytes: ${label}" >&2
+    exit 1
+  fi
   set +e
   local output
   output="$("${checker_binary}" 2>&1)"
@@ -2595,16 +2617,74 @@ assert_exact_mutation_rejected() {
   fi
 }
 
-if grep_workflow_files -EnH -- \
+assert_go_test_target_mutations_rejected() {
+  local label="$1" extra="$2"
+  local workflow="${repo_root}/.github/workflows/ci.yml"
+  local command count output status
+  local commands=(
+    'go test -v -race -coverprofile=coverage.out ./...'
+    'go test -v -race -coverprofile=coverage-cli.out "$cli_package"'
+    'go test -v -race -coverprofile=coverage-other.out "${other_packages[@]}"'
+  )
+  local counts=() selected=()
+  for command in "${commands[@]}"; do
+    count="$(awk -v needle="${command}" '
+      { line = $0; while ((p = index(line, needle)) > 0) {
+          n++; line = substr(line, p + length(needle))
+        }
+      }
+      END { print n + 0 }
+    ' "${workflow}")"
+    counts+=("${count}")
+  done
+  case "${counts[*]}" in
+    "1 0 0") selected=("${commands[0]}") ;;
+    "0 1 1") selected=("${commands[1]}" "${commands[2]}") ;;
+    *)
+      echo "missing, duplicate or mixed Go test mutation targets: ${label}" >&2
+      exit 1
+      ;;
+  esac
+  for command in "${selected[@]}"; do
+    mutated_workflow="${workflow}"
+    cp "${workflow}" "${mutation_backup}"
+    awk -v needle="${command}" -v extra="${extra}" '
+      {
+        p = index($0, needle)
+        if (p > 0) {
+          print substr($0, 1, p - 1) needle extra substr($0, p + length(needle))
+        } else print
+      }
+    ' "${mutation_backup}" >"${tmp_dir}/go-target-mutated.yml"
+    if cmp -s "${mutation_backup}" "${tmp_dir}/go-target-mutated.yml"; then
+      echo "Go test mutation made no change: ${label}" >&2
+      exit 1
+    fi
+    cp "${tmp_dir}/go-target-mutated.yml" "${workflow}"
+    set +e
+    output="$("${checker_binary}" 2>&1)"
+    status=$?
+    set -e
+    cp "${mutation_backup}" "${workflow}"
+    if ! cmp -s "${mutation_backup}" "${workflow}"; then
+      echo "Go test mutation restoration failed: ${label}" >&2
+      exit 1
+    fi
+    mutated_workflow=""
+    if [[ "${status}" -eq 0 ]] || ! grep -Fq -- "unreviewed exact statement containing go" <<<"${output}"; then
+      echo "exact workflow mutation was accepted: ${label}: ${command}" >&2
+      printf '%s\n' "${output}" >&2
+      exit 1
+    fi
+  done
+}
+
+if grep_unreviewed_workflow_authority \
   'secrets\.|RELEASES_TOKEN|GOPRIVATE|x-access-token|repo_dispatch_token|repository-dispatch'; then
   echo "pull_request-capable workflow retains repository-secret authority" >&2
   exit 1
 fi
-assert_exact_mutation_rejected \
-  "Go test trailing target" \
-  "${repo_root}/.github/workflows/ci.yml" \
-  's|go test -v -race -coverprofile=coverage.out ./...|go test -v -race -coverprofile=coverage.out ./... ./config/...|' \
-  "unreviewed exact statement containing go"
+assert_go_test_target_mutations_rejected "Go test trailing target" ' ./config/...'
 assert_exact_mutation_rejected \
   "GitHub release arguments" \
   "${repo_root}/.github/workflows/release.yml" \
@@ -2635,11 +2715,7 @@ assert_exact_mutation_rejected \
   "${repo_root}/.github/workflows/release.yml" \
   's|refs/remotes/origin/main|refs/remotes/origin/release|g' \
   "uses unreviewed exact action actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10"
-assert_exact_mutation_rejected \
-  "dynamic trailing expression" \
-  "${repo_root}/.github/workflows/ci.yml" \
-  's|go test -v -race -coverprofile=coverage.out ./...|go test -v -race -coverprofile=coverage.out ./... "${{ vars.EXTRA_TARGET }}"|' \
-  "unreviewed exact statement containing go"
+assert_go_test_target_mutations_rejected "dynamic trailing expression" ' "${{ vars.EXTRA_TARGET }}"'
 assert_exact_mutation_rejected \
   "workflow inherited safe environment" \
   "${repo_root}/.github/workflows/ci.yml" \
@@ -2688,7 +2764,7 @@ assert_exact_mutation_rejected \
 assert_exact_mutation_rejected \
   "release tag shell interpolation" \
   "${repo_root}/.github/workflows/release.yml" \
-  's/${{ env.TAG_NAME }}/${{ github.ref_name }}/' \
+  's/gh release edit .* --draft=false --repo/gh release edit ${{ github.ref_name }} --draft=false --repo/' \
   "executes unreviewed exact statement containing gh"
 
 for action_mutation in \

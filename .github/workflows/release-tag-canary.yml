@@ -1,0 +1,60 @@
+name: Release tag canary
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact protected main SHA already qualified by CI
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: workflow-release-tag-canary
+  cancel-in-progress: false
+jobs:
+  canary:
+    if: github.repository_id == '960233419' && github.repository == 'GoCodeAlone/workflow' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: workflow-release-tags
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out exact dispatch source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up reviewed Go toolchain
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - name: Verify exact CI including PostgreSQL race before minting
+        id: verify
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          WORKFLOW_RELEASE_APP_ID: ${{ vars.WORKFLOW_RELEASE_APP_ID }}
+          READ_TOKEN: ${{ github.token }}
+        run: ./scripts/release-tag-canary.sh verify
+      - name: Mint repository-scoped temporary token
+        id: mint_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.WORKFLOW_RELEASE_APP_ID }}
+          private-key: ${{ secrets.WORKFLOW_RELEASE_APP_PRIVATE_KEY }}
+          owner: GoCodeAlone
+          repositories: workflow
+          permission-contents: write
+      - name: Recheck and create one canary ref
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          WORKFLOW_RELEASE_APP_ID: ${{ vars.WORKFLOW_RELEASE_APP_ID }}
+          READ_TOKEN: ${{ github.token }}
+          INSTALLATION_ID: ${{ steps.mint_token.outputs.installation-id }}
+          APP_TOKEN: ${{ steps.mint_token.outputs.token }}
+          VERIFIED_RUN_ID: ${{ steps.verify.outputs.run_id }}
+          VERIFIED_ATTEMPT: ${{ steps.verify.outputs.attempt }}
+        run: ./scripts/release-tag-canary.sh create

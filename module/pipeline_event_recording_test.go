@@ -526,3 +526,27 @@ func TestPipeline_EventRecorder_EmptyPipeline(t *testing.T) {
 		}
 	}
 }
+
+// Concurrent callers share the configured pipeline but each owns its execution
+// context. Even with no event recorder, execution must not write configuration.
+func TestPipeline_ConcurrentExecutionNoSharedSequence(t *testing.T) {
+	p := &Pipeline{Name: "shared-pipeline", OnError: ErrorStrategyStop}
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for i := range 2 {
+		go func() {
+			<-start
+			result, err := p.Run(t.Context(), map[string]any{"input": i})
+			if err == nil && result["input"] != i {
+				err = fmt.Errorf("execution context was not isolated")
+			}
+			done <- err
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}

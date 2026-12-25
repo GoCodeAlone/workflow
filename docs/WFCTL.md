@@ -2828,12 +2828,14 @@ wfctl api extract [options] <config.yaml>
 | `-server` | _(none)_ | Server URL to include (repeatable) |
 | `-output` | _(stdout)_ | Write to file instead of stdout |
 | `-include-schemas` | `true` | Infer request/response schemas from step types |
+| `-response-contract` | _(none)_ | Path to an authored OpenAPI 3.0.3 response subset JSON file (see [API_EXTRACT_RESPONSE_CONTRACT.md](API_EXTRACT_RESPONSE_CONTRACT.md) for contract rules, private `0600` output mode, copy-on-write Go APIs, and the `OPTIONS` route compatibility note) |
 
 **Examples:**
 
 ```bash
 wfctl api extract config.yaml
 wfctl api extract -format yaml -output openapi.yaml config.yaml
+wfctl api extract -response-contract responses.json -output openapi.json config.yaml
 wfctl api extract -title "My API" -version "2.0.0" config.yaml
 wfctl api extract -server https://api.example.com config.yaml
 ```
@@ -3006,6 +3008,16 @@ wfctl ci generate [options]
 | `--config-path-alias` | _(relativized real path)_ | Logical repo-relative path for the primary config in generated CI steps |
 | `--phase-config-alias` | _(relativized real path)_ | Logical repo-relative path for the prereq config in generated CI steps |
 | `--interactive` | `false` | Force the interactive wizard even when `--platform` is set |
+
+CI plans are literal data, not shell snippets or provider expressions. All four
+renderers validate identifiers, runner labels (including a literal
+`[self-hosted, linux]` label list), version/branch pins, repository-relative
+configuration paths, migration environments, secret names, and HTTP(S) smoke
+URLs before rendering. Shell/CI expressions, unsafe characters and path escapes
+are rejected, including in manually edited `--from-plan` input. Use
+slash-delimited checkout-relative configuration paths; spaces in paths and
+percent-encoded URL data are supported. For custom executable steps, edit the
+generated CI configuration intentionally rather than embedding code in plan fields.
 
 When `--platform` is absent and stdin is a TTY, an interactive wizard runs to select the platform and other choices. Press `Esc` or `Ctrl+C` to cancel the prompt cleanly. When stdin is not a TTY and `--platform` is also absent, the command fails with a clear error.
 
@@ -3182,6 +3194,8 @@ Cloud-specific execution and timeout enforcement belong to the provider plugin.
 ### `ci init`
 
 Generate a bootstrap CI YAML file for GitHub Actions or GitLab CI. The generated file calls `wfctl ci run` to execute build/test phases, and emits one deploy job per environment declared in `ci.deploy.environments`.
+
+Configured DOCR/GHCR retention is refused before any generated file is written. Disable existing scheduled prune steps and remove unsupported retention blocks before upgrading; supported registry retention remains available. See [registry retention migration](migrations/2026-12-25-registry-retention-containment.md).
 
 ```
 wfctl ci init [options]
@@ -3735,7 +3749,7 @@ Plugin CI should generate evidence with the released artifact, then update the r
 ```yaml
 steps:
   - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-  - uses: GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1
+  - uses: GoCodeAlone/setup-wfctl@4a3e8d3ec34557eabe95a04e964f50e1d9d06ac1 # v1.1.5
     with:
       version: v0.51.2
   - run: wfctl plugin conformance --mode typed-iac --artifact dist/plugin.tar.gz --engine-version v0.51.2 --format json --output evidence.json

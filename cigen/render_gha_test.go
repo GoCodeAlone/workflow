@@ -77,7 +77,7 @@ func TestRenderGitHubActions_PinsActionSHAs(t *testing.T) {
 
 	for _, want := range []string{
 		"actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3",
-		"GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1",
+		"GoCodeAlone/setup-wfctl@4a3e8d3ec34557eabe95a04e964f50e1d9d06ac1 # v1.1.5",
 		"actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0",
 	} {
 		if !strings.Contains(content, want) {

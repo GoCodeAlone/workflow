@@ -11,6 +11,9 @@ func RenderGitLabCI(p *CIPlan) (map[string]string, error) {
 	if p == nil {
 		return nil, fmt.Errorf("RenderGitLabCI: plan is nil")
 	}
+	if err := validateRenderPlan(p); err != nil {
+		return nil, err
+	}
 
 	content, err := renderGitLabWorkflow(p)
 	if err != nil {
@@ -107,7 +110,7 @@ func renderGitLabWorkflow(p *CIPlan) (string, error) {
 		if len(secrets) > 0 {
 			b.WriteString("  variables:\n")
 			for _, name := range sortedSecretNames(secrets) {
-				fmt.Fprintf(&b, "    %s: $%s\n", name, name)
+				fmt.Fprintf(&b, "    %s: $%s\n", renderLiteralYAMLScalar(name), name)
 			}
 		}
 		b.WriteString("  script:\n")

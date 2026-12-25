@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GoCodeAlone/modular"
+	"github.com/GoCodeAlone/workflow/interfaces"
 	"github.com/GoCodeAlone/workflow/module"
 )
 
@@ -373,57 +374,27 @@ func TestExecuteIntegrationWorkflow_MultiStepVariableChain(t *testing.T) {
 	}
 }
 
-// --- ExecuteWorkflow multi-step dispatch with all optional fields ---
+// --- Explicit trusted Go multi-step dispatch with all optional fields ---
 
-func TestExecuteWorkflow_MultiStepDispatch(t *testing.T) {
+func TestExecuteIntegrationWorkflow_MultiStepDispatch(t *testing.T) {
 	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
 	registry := module.NewIntegrationRegistry("test-registry")
-	app.services["test-registry"] = registry
-
 	callCount := 0
-	conn := &controllableMockConnector{
-		name:      "multi-conn",
-		connected: true,
-		executeFn: func(ctx context.Context, action string, params map[string]any) (map[string]any, error) {
+	registry.RegisterConnector(&controllableMockConnector{
+		name: "multi-conn", connected: true,
+		executeFn: func(context.Context, string, map[string]any) (map[string]any, error) {
 			callCount++
 			return map[string]any{"step": callCount}, nil
 		},
+	})
+	steps := []IntegrationStep{
+		{Name: "a", Connector: "multi-conn", Action: "step-a", Input: map[string]any{"key": "val-a"}, Transform: "jq .data", OnSuccess: "next", OnError: "handle", RetryCount: 2, RetryDelay: "100ms"},
+		{Name: "b", Connector: "multi-conn", Action: "step-b"},
+		{Name: "c", Connector: "multi-conn", Action: "step-c", OnSuccess: "done"},
 	}
-	registry.RegisterConnector(conn)
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	data := map[string]any{
-		"steps": []any{
-			map[string]any{
-				"connector":  "multi-conn",
-				"action":     "step-a",
-				"input":      map[string]any{"key": "val-a"},
-				"transform":  "jq .data",
-				"onSuccess":  "next",
-				"onError":    "handle",
-				"retryCount": float64(2),
-				"retryDelay": "100ms",
-			},
-			map[string]any{
-				"connector": "multi-conn",
-				"action":    "step-b",
-			},
-			map[string]any{
-				"connector": "multi-conn",
-				"action":    "step-c",
-				"onSuccess": "done",
-			},
-		},
-	}
-
-	result, err := h.ExecuteWorkflow(ctx, "integration", "test-registry", data)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil result")
+	result, err := h.ExecuteIntegrationWorkflow(context.Background(), registry, steps, nil)
+	if err != nil || result == nil {
+		t.Fatalf("trusted step sequence failed: %v", err)
 	}
 	if callCount != 3 {
 		t.Errorf("expected 3 step executions, got %d", callCount)
@@ -450,8 +421,8 @@ func TestExecuteWorkflow_InvalidStepDataInArray(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid step data")
 	}
-	if !strings.Contains(err.Error(), "invalid step data") {
-		t.Errorf("expected invalid step data error, got: %v", err)
+	if !interfaces.IsValidationError(err) {
+		t.Errorf("expected refused runtime dispatch, got: %v", err)
 	}
 }
 
@@ -658,39 +629,16 @@ func TestPatchAppServiceCalls(t *testing.T) {
 	PatchAppServiceCalls(app)
 }
 
-// --- ExecuteWorkflow with steps containing retryCount 0 (edge case) ---
+// --- Explicit trusted Go step with retryCount 0 ---
 
-func TestExecuteWorkflow_StepWithZeroRetry(t *testing.T) {
+func TestExecuteIntegrationWorkflow_StepWithZeroRetry(t *testing.T) {
 	h := NewIntegrationWorkflowHandler()
-	app := newMockApp()
 	registry := module.NewIntegrationRegistry("test-registry")
-	app.services["test-registry"] = registry
-
-	conn := &controllableMockConnector{
-		name:      "test-conn",
-		connected: true,
-	}
-	registry.RegisterConnector(conn)
-
-	ctx := context.WithValue(context.Background(), applicationContextKey, modular.Application(app))
-
-	data := map[string]any{
-		"steps": []any{
-			map[string]any{
-				"connector":  "test-conn",
-				"action":     "do-something",
-				"retryCount": float64(0),
-				"retryDelay": "0s",
-			},
-		},
-	}
-
-	result, err := h.ExecuteWorkflow(ctx, "integration", "test-registry", data)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil result")
+	registry.RegisterConnector(&controllableMockConnector{name: "test-conn", connected: true})
+	steps := []IntegrationStep{{Name: "zero", Connector: "test-conn", Action: "do-something", RetryCount: 0, RetryDelay: "0s"}}
+	result, err := h.ExecuteIntegrationWorkflow(context.Background(), registry, steps, nil)
+	if err != nil || result == nil {
+		t.Fatalf("trusted zero-retry execution failed: %v", err)
 	}
 }
 

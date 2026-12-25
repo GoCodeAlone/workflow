@@ -527,6 +527,9 @@ Triggers connect external events to pipelines or handlers. They can be defined i
 - `path` (string, required) — URL path (e.g., `/webhooks/stripe`)
 - `method` (string, required) — HTTP method
 - `middlewares` (string[]) — middleware module names applied to this route
+- `include_raw_body` (boolean, optional, default false) — expose the original request bytes as `request_body` (empty string for an empty body), the HTTP method as `request_method`, and the request URI including its query as `request_uri`. The legacy `raw_body` alias is supported; the explicit canonical option takes precedence.
+
+For opt-in raw-body routes, `request_body`, `request_method`, `request_uri`, `method`, `path`, parsed `body`, and documented Stripe/PayPal signature header aliases are request-owned, not caller-supplied URL parameters or static route parameters. An absent or invalid JSON body does not produce a parsed `body`, and an absent actual signature header does not produce any of its aliases. Rename custom parameters that collide with these fields. Sign or verify the original bytes rather than re-encoding parsed JSON; use `step.request_parse` with explicit `parse_headers` for additional signed callback headers. Non-opt-in routes retain ordinary parameter behavior.
 
 ### Cron Trigger Config
 - `schedule` (string, required) — cron expression (e.g., `"0 * * * *"` for hourly)

@@ -77,14 +77,16 @@ func NewRouterWithIAM(stores Stores, cfg Config, iamResolver *iam.IAMResolver) h
 	compH := NewCompanyHandler(stores.Companies, stores.Memberships, permissions)
 	mux.Handle("POST /api/v1/companies", mw.RequireAuth(http.HandlerFunc(compH.Create)))
 	mux.Handle("GET /api/v1/companies", mw.RequireAuth(http.HandlerFunc(compH.List)))
-	mux.Handle("GET /api/v1/companies/{id}", mw.RequireAuth(http.HandlerFunc(compH.Get)))
+	mux.Handle("GET /api/v1/companies/{id}", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "company", "id")(http.HandlerFunc(compH.Get))))
 	mux.Handle("PUT /api/v1/companies/{id}", mw.RequireAuth(
 		mw.RequireRole(store.RoleAdmin, "company", "id")(http.HandlerFunc(compH.Update))))
 	mux.Handle("DELETE /api/v1/companies/{id}", mw.RequireAuth(
 		mw.RequireRole(store.RoleOwner, "company", "id")(http.HandlerFunc(compH.Delete))))
 	mux.Handle("POST /api/v1/companies/{id}/members", mw.RequireAuth(
 		mw.RequireRole(store.RoleAdmin, "company", "id")(http.HandlerFunc(compH.AddMember))))
-	mux.Handle("GET /api/v1/companies/{id}/members", mw.RequireAuth(http.HandlerFunc(compH.ListMembers)))
+	mux.Handle("GET /api/v1/companies/{id}/members", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "company", "id")(http.HandlerFunc(compH.ListMembers))))
 	mux.Handle("PUT /api/v1/companies/{id}/members/{uid}", mw.RequireAuth(
 		mw.RequireRole(store.RoleAdmin, "company", "id")(http.HandlerFunc(compH.UpdateMember))))
 	mux.Handle("DELETE /api/v1/companies/{id}/members/{uid}", mw.RequireAuth(
@@ -93,7 +95,8 @@ func NewRouterWithIAM(stores Stores, cfg Config, iamResolver *iam.IAMResolver) h
 	// --- Organizations ---
 	orgH := NewOrgHandler(stores.Companies, stores.Memberships, permissions)
 	mux.Handle("POST /api/v1/companies/{cid}/organizations", mw.RequireAuth(http.HandlerFunc(orgH.Create)))
-	mux.Handle("GET /api/v1/companies/{cid}/organizations", mw.RequireAuth(http.HandlerFunc(orgH.List)))
+	mux.Handle("GET /api/v1/companies/{cid}/organizations", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "company", "cid")(http.HandlerFunc(orgH.List))))
 	mux.Handle("GET /api/v1/organizations/{id}", mw.RequireAuth(http.HandlerFunc(orgH.Get)))
 	mux.Handle("PUT /api/v1/organizations/{id}", mw.RequireAuth(http.HandlerFunc(orgH.Update)))
 	mux.Handle("DELETE /api/v1/organizations/{id}", mw.RequireAuth(http.HandlerFunc(orgH.Delete)))
@@ -101,15 +104,18 @@ func NewRouterWithIAM(stores Stores, cfg Config, iamResolver *iam.IAMResolver) h
 	// --- Projects ---
 	projH := NewProjectHandler(stores.Projects, stores.Companies, stores.Memberships, permissions)
 	mux.Handle("POST /api/v1/organizations/{oid}/projects", mw.RequireAuth(http.HandlerFunc(projH.Create)))
-	mux.Handle("GET /api/v1/organizations/{oid}/projects", mw.RequireAuth(http.HandlerFunc(projH.List)))
-	mux.Handle("GET /api/v1/projects/{id}", mw.RequireAuth(http.HandlerFunc(projH.Get)))
+	mux.Handle("GET /api/v1/organizations/{oid}/projects", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "organization", "oid")(http.HandlerFunc(projH.List))))
+	mux.Handle("GET /api/v1/projects/{id}", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "project", "id")(http.HandlerFunc(projH.Get))))
 	mux.Handle("PUT /api/v1/projects/{id}", mw.RequireAuth(
 		mw.RequireRole(store.RoleEditor, "project", "id")(http.HandlerFunc(projH.Update))))
 	mux.Handle("DELETE /api/v1/projects/{id}", mw.RequireAuth(
 		mw.RequireRole(store.RoleOwner, "project", "id")(http.HandlerFunc(projH.Delete))))
 	mux.Handle("POST /api/v1/projects/{id}/members", mw.RequireAuth(
 		mw.RequireRole(store.RoleAdmin, "project", "id")(http.HandlerFunc(projH.AddMember))))
-	mux.Handle("GET /api/v1/projects/{id}/members", mw.RequireAuth(http.HandlerFunc(projH.ListMembers)))
+	mux.Handle("GET /api/v1/projects/{id}/members", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "project", "id")(http.HandlerFunc(projH.ListMembers))))
 
 	// --- Workflows ---
 	wfH := NewWorkflowHandler(stores.Workflows, stores.Projects, stores.Memberships, permissions)
@@ -118,8 +124,10 @@ func NewRouterWithIAM(stores Stores, cfg Config, iamResolver *iam.IAMResolver) h
 	}
 	mux.Handle("POST /api/v1/projects/{pid}/workflows", mw.RequireAuth(http.HandlerFunc(wfH.Create)))
 	mux.Handle("GET /api/v1/workflows", mw.RequireAuth(http.HandlerFunc(wfH.ListAll)))
-	mux.Handle("GET /api/v1/projects/{pid}/workflows", mw.RequireAuth(http.HandlerFunc(wfH.ListInProject)))
-	mux.Handle("GET /api/v1/workflows/{id}", mw.RequireAuth(http.HandlerFunc(wfH.Get)))
+	mux.Handle("GET /api/v1/projects/{pid}/workflows", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "project", "pid")(http.HandlerFunc(wfH.ListInProject))))
+	mux.Handle("GET /api/v1/workflows/{id}", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "workflow", "id")(http.HandlerFunc(wfH.Get))))
 	mux.Handle("PUT /api/v1/workflows/{id}", mw.RequireAuth(
 		mw.RequireRole(store.RoleEditor, "workflow", "id")(http.HandlerFunc(wfH.Update))))
 	mux.Handle("DELETE /api/v1/workflows/{id}", mw.RequireAuth(
@@ -128,12 +136,16 @@ func NewRouterWithIAM(stores Stores, cfg Config, iamResolver *iam.IAMResolver) h
 		mw.RequireRole(store.RoleAdmin, "workflow", "id")(http.HandlerFunc(wfH.Deploy))))
 	mux.Handle("POST /api/v1/workflows/{id}/stop", mw.RequireAuth(
 		mw.RequireRole(store.RoleAdmin, "workflow", "id")(http.HandlerFunc(wfH.Stop))))
-	mux.Handle("GET /api/v1/workflows/{id}/status", mw.RequireAuth(http.HandlerFunc(wfH.Status)))
-	mux.Handle("GET /api/v1/workflows/{id}/versions", mw.RequireAuth(http.HandlerFunc(wfH.ListVersions)))
-	mux.Handle("GET /api/v1/workflows/{id}/versions/{v}", mw.RequireAuth(http.HandlerFunc(wfH.GetVersion)))
+	mux.Handle("GET /api/v1/workflows/{id}/status", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "workflow", "id")(http.HandlerFunc(wfH.Status))))
+	mux.Handle("GET /api/v1/workflows/{id}/versions", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "workflow", "id")(http.HandlerFunc(wfH.ListVersions))))
+	mux.Handle("GET /api/v1/workflows/{id}/versions/{v}", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "workflow", "id")(http.HandlerFunc(wfH.GetVersion))))
 	mux.Handle("POST /api/v1/workflows/{id}/permissions", mw.RequireAuth(
 		mw.RequireRole(store.RoleAdmin, "workflow", "id")(http.HandlerFunc(wfH.SetPermission))))
-	mux.Handle("GET /api/v1/workflows/{id}/permissions", mw.RequireAuth(http.HandlerFunc(wfH.ListPermissions)))
+	mux.Handle("GET /api/v1/workflows/{id}/permissions", mw.RequireAuth(
+		mw.RequireRole(store.RoleViewer, "workflow", "id")(http.HandlerFunc(wfH.ListPermissions))))
 
 	// --- Cross-workflow links ---
 	linkH := NewLinkHandler(stores.Links, stores.Workflows)

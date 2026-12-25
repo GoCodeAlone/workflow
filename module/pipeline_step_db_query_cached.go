@@ -206,13 +206,13 @@ func (s *DBQueryCachedStep) runQuery(ctx context.Context, pc *PipelineContext) (
 
 	rows, err := db.QueryContext(ctx, query, resolvedParams...)
 	if err != nil {
-		return nil, fmt.Errorf("db_query_cached step %q: query failed: %w", s.name, err)
+		return nil, fmt.Errorf("db_query_cached step %q: query failed: %w", s.name, databaseStatementError(ctx, db, err))
 	}
 	defer rows.Close()
 
 	columns, err := rows.Columns()
 	if err != nil {
-		return nil, fmt.Errorf("db_query_cached step %q: failed to get columns: %w", s.name, err)
+		return nil, fmt.Errorf("db_query_cached step %q: failed to get columns: %w", s.name, databaseStatementError(ctx, db, err))
 	}
 
 	// If scan_fields are specified, only keep those columns
@@ -231,7 +231,7 @@ func (s *DBQueryCachedStep) runQuery(ctx context.Context, pc *PipelineContext) (
 			}
 
 			if err := rows.Scan(valuePtrs...); err != nil {
-				return nil, fmt.Errorf("db_query_cached step %q: scan failed: %w", s.name, err)
+				return nil, fmt.Errorf("db_query_cached step %q: scan failed: %w", s.name, databaseStatementError(ctx, db, err))
 			}
 
 			row := make(map[string]any, len(columns))
@@ -250,7 +250,7 @@ func (s *DBQueryCachedStep) runQuery(ctx context.Context, pc *PipelineContext) (
 		}
 
 		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("db_query_cached step %q: row iteration error: %w", s.name, err)
+			return nil, fmt.Errorf("db_query_cached step %q: row iteration error: %w", s.name, databaseStatementError(ctx, db, err))
 		}
 
 		if results == nil {
@@ -273,7 +273,7 @@ func (s *DBQueryCachedStep) runQuery(ctx context.Context, pc *PipelineContext) (
 		}
 
 		if err := rows.Scan(valuePtrs...); err != nil {
-			return nil, fmt.Errorf("db_query_cached step %q: scan failed: %w", s.name, err)
+			return nil, fmt.Errorf("db_query_cached step %q: scan failed: %w", s.name, databaseStatementError(ctx, db, err))
 		}
 
 		for i, col := range columns {
@@ -291,9 +291,19 @@ func (s *DBQueryCachedStep) runQuery(ctx context.Context, pc *PipelineContext) (
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("db_query_cached step %q: row iteration error: %w", s.name, err)
+		return nil, fmt.Errorf("db_query_cached step %q: row iteration error: %w", s.name, databaseStatementError(ctx, db, err))
 	}
 
+	// For pgx, confirm completion before caching the first row. A canceled
+	// response may surface while draining the statement on Close.
+	if isPGXDatabase(db) {
+		if err := rows.Close(); err != nil {
+			return nil, fmt.Errorf("db_query_cached step %q: close rows: %w", s.name, databaseStatementError(ctx, db, err))
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("db_query_cached step %q: row iteration error: %w", s.name, databaseStatementError(ctx, db, err))
+		}
+	}
 	return output, nil
 }
 

@@ -133,7 +133,14 @@ Pushes image refs to all declared registries.
 wfctl registry prune [--config <file>] [--registry <name>] [--dry-run]
 ```
 
-Runs garbage collection and prunes tags beyond `retention.keep_latest`. Preserves `latest`.
+DOCR and GHCR retention currently return a safety error, including `--dry-run`,
+before credentials, commands or API calls. A mixed selection is refused before
+any selected provider runs. Direct provider calls still validate exact image
+repository/package scopes and refuse unsupported untagged TTLs. Pruning remains
+disabled until deployed/rollback digest preservation and explicit approval of
+each destructive action can be enforced; registry-wide GC and tag counts do
+not provide these guarantees. No bypass flag is available. Registries without
+retention remain a no-op. Other provider implementations are unchanged.
 
 ---
 
@@ -175,13 +182,13 @@ requires:
 wfctl ci init [--config <file>] [--platform github-actions|gitlab-ci] [--output <path>]
 ```
 
-For GitHub Actions, now emits **three files**:
+For GitHub Actions, emits the following files when applicable. Configured DOCR/GHCR retention causes an explicit refusal before writing any generated output.
 
 | File | Description |
 |------|-------------|
 | `.github/workflows/ci.yml` | Build + test pipeline (unchanged) |
 | `.github/workflows/deploy.yml` | Minimal deploy pipeline (new in v0.14.0) |
-| `.github/workflows/registry-retention.yml` | Prune cron (emitted only if registries have `retention.schedule`) |
+| `.github/workflows/registry-retention.yml` | Prune cron (only for supported registries with `retention.schedule`) |
 
 ---
 

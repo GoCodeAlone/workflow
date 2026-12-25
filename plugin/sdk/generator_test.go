@@ -477,7 +477,7 @@ func TestTemplateGeneratorReleaseWorkflowUsesContractGateAndCurrentActions(t *te
 	}
 	content := string(data)
 	for _, want := range []string{
-		"GoCodeAlone/setup-wfctl@526e23ee7d3cae9ba8ba09d87090879e04c7aab2 # v1",
+		"GoCodeAlone/setup-wfctl@4a3e8d3ec34557eabe95a04e964f50e1d9d06ac1 # v1.1.5",
 		"wfctl plugin validate-contract --for-publish --tag \"${{ github.ref_name }}\" .",
 		"goreleaser/goreleaser-action@5daf1e915a5f0af01ddbcd89a43b8061ff4f1a89 # v7.2.2",
 		"version: '~> v2'",

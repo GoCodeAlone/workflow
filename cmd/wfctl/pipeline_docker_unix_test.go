@@ -153,11 +153,8 @@ func TestPipelineDockerCLIHelper(t *testing.T) {
 			os.Exit(94)
 		}
 		invocation.RequestHost, invocation.RequestMethod, invocation.RequestTarget, invocation.RequestClose = request.Host, request.Method, request.RequestURI, request.Close
-		if fixture.RequireOpenInput {
-			fds := []unix.PollFd{{Fd: int32(os.Stdin.Fd()), Events: unix.POLLIN}}
-			if _, err := unix.Poll(fds, 0); err != nil || fds[0].Revents&unix.POLLHUP != 0 {
-				os.Exit(94)
-			}
+		if fixture.RequireOpenInput && !pipelineDockerFixtureInputOpen(int32(os.Stdin.Fd()), unix.Poll) {
+			os.Exit(94)
 		}
 	}
 	log, _ := os.OpenFile(filepath.Join(dir, "calls.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
@@ -298,6 +295,59 @@ func TestPipelineDockerCLIHelper(t *testing.T) {
 		}
 	}
 	os.Exit(0)
+}
+
+// A signal may interrupt even a zero-time poll while the writer is still
+// open. Retry only EINTR, without a wait or relaxing the hangup check.
+func pipelineDockerFixtureInputOpen(fd int32, poll func([]unix.PollFd, int) (int, error)) bool {
+	for range 4 {
+		fds := []unix.PollFd{{Fd: fd, Events: unix.POLLIN}}
+		if _, err := poll(fds, 0); err != unix.EINTR {
+			return err == nil && fds[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) == 0
+		}
+	}
+	return false
+}
+
+func TestPipelineDockerFixtureInputOpen(t *testing.T) {
+	type result struct {
+		events int16
+		err    error
+	}
+	for _, test := range []struct {
+		name    string
+		results []result
+		open    bool
+	}{
+		{"open", []result{{}}, true},
+		{"interrupted-then-open", []result{{err: unix.EINTR}, {}}, true},
+		{"interrupted-then-hung-up", []result{{err: unix.EINTR}, {events: unix.POLLHUP}}, false},
+		{"hung-up-with-unread-input", []result{{events: unix.POLLIN | unix.POLLHUP}}, false},
+		{"invalid-fd", []result{{events: unix.POLLNVAL}}, false},
+		{"poll-error-event", []result{{events: unix.POLLERR}}, false},
+		{"noninterrupt-error", []result{{err: unix.EINVAL}}, false},
+		{"interrupt-limit", []result{{err: unix.EINTR}, {err: unix.EINTR}, {err: unix.EINTR}, {err: unix.EINTR}}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			poll := func(fds []unix.PollFd, timeout int) (int, error) {
+				if calls >= len(test.results) || timeout != 0 || len(fds) != 1 ||
+					fds[0].Fd != 7 || fds[0].Events != unix.POLLIN || fds[0].Revents != 0 {
+					t.Fatal("unexpected fixture poll or retry")
+				}
+				result := test.results[calls]
+				calls++
+				fds[0].Revents = result.events
+				if result.events != 0 {
+					return 1, result.err
+				}
+				return 0, result.err
+			}
+			if got := pipelineDockerFixtureInputOpen(7, poll); got != test.open || calls != len(test.results) {
+				t.Fatalf("open=%t want %t, polls=%d want %d", got, test.open, calls, len(test.results))
+			}
+		})
+	}
 }
 
 func newPipelineDockerFixture(t *testing.T) (string, *pipelineDockerFixture) {

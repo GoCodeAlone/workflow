@@ -132,10 +132,10 @@ func TestGenerateRetentionYML_WithRetention(t *testing.T) {
 		CI: &config.CIConfig{
 			Registries: []config.CIRegistry{
 				{
-					Name: "docr",
-					Type: "do",
-					Path: "registry.digitalocean.com/myorg",
-					Auth: &config.CIRegistryAuth{Env: "DIGITALOCEAN_TOKEN"},
+					Name: "gitlab",
+					Type: "gitlab",
+					Path: "registry.gitlab.com/fixture/app",
+					Auth: &config.CIRegistryAuth{Env: "GITLAB_TOKEN"},
 					Retention: &config.CIRegistryRetention{
 						KeepLatest: 20,
 						Schedule:   "0 7 * * 0",
@@ -145,7 +145,10 @@ func TestGenerateRetentionYML_WithRetention(t *testing.T) {
 		},
 	}
 
-	content := generateRetentionYML(cfg)
+	content, err := generateRetentionYML(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if content == "" {
 		t.Fatal("want retention.yml content, got empty string")
 	}
@@ -166,14 +169,20 @@ func TestGenerateRetentionYML_NoRetention_EmptyString(t *testing.T) {
 		},
 	}
 
-	content := generateRetentionYML(cfg)
+	content, err := generateRetentionYML(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if content != "" {
 		t.Errorf("want empty string when no retention config, got: %q", content)
 	}
 }
 
 func TestGenerateRetentionYML_NilCI_EmptyString(t *testing.T) {
-	content := generateRetentionYML(nil)
+	content, err := generateRetentionYML(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if content != "" {
 		t.Errorf("want empty string for nil config, got: %q", content)
 	}

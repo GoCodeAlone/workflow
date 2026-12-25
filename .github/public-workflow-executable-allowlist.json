@@ -50,39 +50,47 @@
   {
     "path": "scripts/audit-cloud-symbols.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "9667d3c1adff2f284e5223128621a67cc785754ce822040128a594bfac690cdf",
+    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
     "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
     "state": "active",
-    "rationale": "Stage the exact CI context adding Go 1.27.4 alongside Go 1.27.2 in the test matrix. The build job remains at Go 1.27.4; other jobs are unchanged. Workflow adoption is separate. Runs the credential-free core cloud-SDK boundary audit."
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   },
   {
     "path": "scripts/check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "9667d3c1adff2f284e5223128621a67cc785754ce822040128a594bfac690cdf",
+    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
     "sha256": "add66fb0a04fa2891652b4f7f12c38c7765c93945e0333ab6302d6ba6e3f1a25",
     "state": "active",
-    "rationale": "Stage the exact CI context adding Go 1.27.4 alongside Go 1.27.2 in the test matrix. The build job remains at Go 1.27.4; other jobs are unchanged. Workflow adoption is separate. Enforces the credential-free public workflow boundary in CI."
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   },
   {
     "path": "scripts/test-audit-cloud-symbols.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "9667d3c1adff2f284e5223128621a67cc785754ce822040128a594bfac690cdf",
+    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
     "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
     "state": "active",
-    "rationale": "Stage the exact CI context adding Go 1.27.4 alongside Go 1.27.2 in the test matrix. The build job remains at Go 1.27.4; other jobs are unchanged. Workflow adoption is separate. Runs the credential-free cloud/Kubernetes boundary audit mutation suite."
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   },
   {
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "9667d3c1adff2f284e5223128621a67cc785754ce822040128a594bfac690cdf",
-    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
+    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
+    "sha256": "18357d489174ee021c5a90e75d1108576f9aa0d2506b193acfa3e56f82593703",
     "state": "active",
-    "rationale": "Stage the exact CI context adding Go 1.27.4 alongside Go 1.27.2 in the test matrix. The build job remains at Go 1.27.4; other jobs are unchanged. Workflow adoption is separate. Exercises fail-closed public workflow policy mutations in CI."
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/release-tag-canary.sh",
+    "workflowPath": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
+    "sha256": "ec2cf0cd21cdd3624334ff90fd0c92d2166ea18075ff2e39d4a147a9042c8387",
+    "state": "active",
+    "rationale": "Exact wrapper transitively pins standalone Go canary source."
   },
   {
     "path": "scripts/audit-cloud-symbols.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
+    "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
@@ -90,7 +98,7 @@
   {
     "path": "scripts/check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
+    "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "add66fb0a04fa2891652b4f7f12c38c7765c93945e0333ab6302d6ba6e3f1a25",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
@@ -98,7 +106,7 @@
   {
     "path": "scripts/test-audit-cloud-symbols.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
+    "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
@@ -106,9 +114,25 @@
   {
     "path": "scripts/test-check-public-workflow-policy.sh",
     "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
-    "sha256": "4169b5ce6d199bb8442a10b9aa8496c6625b5f87256a7157c3f86b56c1f55d83",
+    "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
+    "sha256": "18357d489174ee021c5a90e75d1108576f9aa0d2506b193acfa3e56f82593703",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/test-postgres-race.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
+    "sha256": "6f8df65d2873a6b9e4436a86e6c22e0adff02fed66949e2dff2eccacb94cbaa7",
+    "state": "staged",
+    "rationale": "Reviewed native socket-only PostgreSQL fixture and exact no-skip race receipt gate; no Docker, provider authentication, or shared database."
+  },
+  {
+    "path": "scripts/release-tag-canary.sh",
+    "workflowPath": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
+    "sha256": "09eaa837bed5e977eb71f275b6c4fb2e1f0ad540f1a137cb475de08a9a6ae3cf",
+    "state": "staged",
+    "rationale": "Exact wrapper transitively pins standalone Go canary source."
   }
 ]
