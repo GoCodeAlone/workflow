@@ -3194,6 +3194,8 @@ Cloud-specific execution and timeout enforcement belong to the provider plugin.
 
 Generate a bootstrap CI YAML file for GitHub Actions or GitLab CI. The generated file calls `wfctl ci run` to execute build/test phases, and emits one deploy job per environment declared in `ci.deploy.environments`.
 
+Configured DOCR/GHCR retention is refused before any generated file is written. Disable existing scheduled prune steps and remove unsupported retention blocks before upgrading; supported registry retention remains available. See [registry retention migration](migrations/2026-12-25-registry-retention-containment.md).
+
 ```
 wfctl ci init [options]
 ```
