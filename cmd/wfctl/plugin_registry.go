@@ -63,6 +63,11 @@ type RegistryManifest struct {
 	// ConfigTargets mirrors plugin.json `config_targets[]`, the non-secret
 	// analog to secret_targets[].
 	ConfigTargets []PluginConfigTarget `json:"config_targets,omitempty"`
+
+	// Internal release provenance; a version rewrite does not authorize metadata
+	// from the catalog's original release for the selected archive.
+	catalogMetadataVersion          string
+	selectedReleaseMinEngineVersion string
 }
 
 // RegistryCapabilities describes what module/step/trigger types a plugin provides.

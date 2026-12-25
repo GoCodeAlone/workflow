@@ -430,7 +430,8 @@ func interspersedPluginInstallArgs(fs *flag.FlagSet, args []string) ([]string, e
 
 // installPluginFromManifest downloads, extracts, and installs a plugin using the
 // provided registry manifest. It is shared by runPluginInstall and runPluginUpdate.
-// The plugin.json is always written/updated from the manifest to keep version tracking correct.
+// A checksum-verified archive supplies its own runtime metadata. The catalog is
+// used only to supplement missing exact-release fields or support legacy archives.
 //
 // When verify is non-nil, the install_verify hook is emitted after tarball download
 // and before extraction. If the hook dispatcher returns a non-zero error the install
@@ -512,14 +513,15 @@ func installPluginFromManifest(dataDir, pluginName string, manifest *RegistryMan
 		fmt.Fprintf(os.Stderr, "warning: could not normalize binary name: %v\n", err)
 	}
 
-	// Write plugin.json from the registry manifest. This keeps the installed
-	// version metadata in sync with the manifest. If the tarball already
-	// extracted a plugin.json, this overwrites it with the registry version.
-	// Failure is a hard error: continuing with an archive-supplied plugin.json
-	// could silently drop registry-only metadata (capabilities, CLI commands,
-	// build hooks) and would let the archive version bypass verifyInstalledVersion.
 	pluginJSONPath := filepath.Join(stagingDir, "plugin.json")
-	if writeErr := writeInstalledManifest(pluginJSONPath, manifest); writeErr != nil {
+	var writeErr error
+	if skipChecksum {
+		// Retain the existing explicit unverified-install semantics.
+		writeErr = writeInstalledManifest(pluginJSONPath, manifest)
+	} else {
+		writeErr = reconcileVerifiedInstalledManifest(pluginJSONPath, pluginName, manifest)
+	}
+	if writeErr != nil {
 		return fmt.Errorf("write plugin.json: %w", writeErr)
 	}
 
@@ -1273,6 +1275,10 @@ func pinManifestToVersion(manifest *RegistryManifest, requestedVersion string) {
 		return // same version, v-prefix convention mismatch only
 	}
 	oldVersion := manifest.Version
+	if manifest.catalogMetadataVersion == "" {
+		manifest.catalogMetadataVersion = oldVersion
+	}
+	manifest.selectedReleaseMinEngineVersion = ""
 	manifest.Version = requestedVersion
 	for i := range manifest.Downloads {
 		url := manifest.Downloads[i].URL
@@ -1312,7 +1318,11 @@ func manifestForCompatibilityVersion(manifest *RegistryManifest, index *PluginVe
 	if index != nil {
 		for _, rec := range index.Versions {
 			if rec.Version == version {
+				if !samePluginVersion(out.Version, version) && out.catalogMetadataVersion == "" {
+					out.catalogMetadataVersion = out.Version
+				}
 				out.Version = version
+				out.selectedReleaseMinEngineVersion = rec.MinEngineVersion
 				if len(rec.Downloads) > 0 {
 					out.Downloads = append([]PluginDownload(nil), rec.Downloads...)
 				}
@@ -1706,17 +1716,18 @@ func safeJoin(base, name string) (string, error) {
 // wfctl's deploy_providers.iacPluginManifest so findIaCPluginDir can read
 // capabilities.iacProvider.name.
 type installedPluginJSON struct {
-	Name         string                       `json:"name"`
-	Version      string                       `json:"version"`
-	Author       string                       `json:"author"`
-	Description  string                       `json:"description"`
-	License      string                       `json:"license,omitempty"`
-	Repository   string                       `json:"repository,omitempty"`
-	Tier         string                       `json:"tier,omitempty"`
-	Tags         []string                     `json:"tags,omitempty"`
-	Type         string                       `json:"type,omitempty"`
-	Capabilities *installedPluginCapabilities `json:"capabilities,omitempty"`
-	IaCProvider  *RegistryIaCProvider         `json:"iacProvider,omitempty"`
+	Name             string                       `json:"name"`
+	Version          string                       `json:"version"`
+	Author           string                       `json:"author"`
+	Description      string                       `json:"description"`
+	License          string                       `json:"license,omitempty"`
+	Repository       string                       `json:"repository,omitempty"`
+	Tier             string                       `json:"tier,omitempty"`
+	Tags             []string                     `json:"tags,omitempty"`
+	Type             string                       `json:"type,omitempty"`
+	MinEngineVersion string                       `json:"minEngineVersion,omitempty"`
+	Capabilities     *installedPluginCapabilities `json:"capabilities,omitempty"`
+	IaCProvider      *RegistryIaCProvider         `json:"iacProvider,omitempty"`
 	// RequiredSecrets carries through from the registry manifest so
 	// `wfctl secrets setup --plugin <name>` can find the declared
 	// secrets in the on-disk plugin.json. Earlier writeInstalledManifest
@@ -1753,24 +1764,25 @@ type installedPluginCapabilities struct {
 	BuildHooks []RegistryBuildHook `json:"buildHooks,omitempty"`
 }
 
-// writeInstalledManifest writes a full plugin.json compatible with the engine's
-// plugin.PluginManifest so that ExternalPluginManager.LoadPlugin() can validate it.
-func writeInstalledManifest(path string, m *RegistryManifest) error {
+// installedManifestProjection is the existing compact catalog-backed manifest
+// used for legacy packages that do not ship a runtime manifest.
+func installedManifestProjection(m *RegistryManifest) installedPluginJSON {
 	pj := installedPluginJSON{
-		Name:            m.Name,
-		Version:         m.Version,
-		Author:          m.Author,
-		Description:     m.Description,
-		License:         m.License,
-		Repository:      m.Repository,
-		Tier:            m.Tier,
-		Tags:            m.Keywords,
-		Type:            m.Type,
-		IaCProvider:     m.IaCProvider,
-		RequiredSecrets: m.RequiredSecrets,
-		SecretTargets:   m.SecretTargets,
-		RequiredConfig:  m.RequiredConfig,
-		ConfigTargets:   m.ConfigTargets,
+		Name:             m.Name,
+		Version:          m.Version,
+		Author:           m.Author,
+		Description:      m.Description,
+		License:          m.License,
+		Repository:       m.Repository,
+		Tier:             m.Tier,
+		Tags:             m.Keywords,
+		Type:             m.Type,
+		MinEngineVersion: m.MinEngineVersion,
+		IaCProvider:      m.IaCProvider,
+		RequiredSecrets:  m.RequiredSecrets,
+		SecretTargets:    m.SecretTargets,
+		RequiredConfig:   m.RequiredConfig,
+		ConfigTargets:    m.ConfigTargets,
 	}
 	if m.Capabilities != nil {
 		pj.Capabilities = &installedPluginCapabilities{
@@ -1783,7 +1795,12 @@ func writeInstalledManifest(path string, m *RegistryManifest) error {
 			BuildHooks:    m.Capabilities.BuildHooks,
 		}
 	}
-	data, err := json.MarshalIndent(pj, "", "  ")
+	return pj
+}
+
+// writeInstalledManifest writes the compact legacy plugin.json.
+func writeInstalledManifest(path string, m *RegistryManifest) error {
+	data, err := json.MarshalIndent(installedManifestProjection(m), "", "  ")
 	if err != nil {
 		return err
 	}
@@ -1941,7 +1958,7 @@ func readInstalledInfo(dir string) (version, pluginType, description string) {
 	if err != nil {
 		return "unknown", "", ""
 	}
-	var m installedPluginJSON
+	var m installedPluginIdentity
 	if err := json.Unmarshal(data, &m); err != nil {
 		return "unknown", "", ""
 	}
