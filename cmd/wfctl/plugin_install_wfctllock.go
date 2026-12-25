@@ -29,6 +29,9 @@ func installFromWfctlLockfile(pluginDirVal, lockPath string, lf *config.WfctlLoc
 }
 
 func installFromWfctlLockfileWithOptions(pluginDirVal, lockPath string, lf *config.WfctlLockfile, noWrite bool) error {
+	if noWrite {
+		return installLockedWfctlPlugins(pluginDirVal, "", lf)
+	}
 	if len(lf.Plugins) == 0 {
 		fmt.Println("No plugins pinned in .wfctl-lock.yaml.")
 		return nil

@@ -91,9 +91,17 @@ func installFromLockfile(pluginDir, cfgPath string) error {
 }
 
 func installFromLockfileWithOptions(pluginDir, cfgPath, lockPath string, noWrite bool) error {
-	// Try new WfctlLockfile format first.
-	if newLF, err := config.LoadWfctlLockfile(lockPath); err == nil && newLF.Version > 0 {
-		return installFromWfctlLockfileWithOptions(pluginDir, lockPath, newLF, noWrite)
+	// Locked installs must never fall back to a non-transactional legacy path.
+	newLF, loadErr := config.LoadWfctlLockfile(lockPath)
+	if noWrite {
+		if loadErr != nil {
+			return fmt.Errorf("load versioned lockfile: %w", loadErr)
+		}
+		return installLockedWfctlPlugins(pluginDir, cfgPath, newLF)
+	}
+	// Keep the historical new-format/legacy fallback for non-locked installs.
+	if loadErr == nil && newLF.Version > 0 {
+		return installFromWfctlLockfileWithOptions(pluginDir, lockPath, newLF, false)
 	}
 
 	// Legacy path.

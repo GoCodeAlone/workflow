@@ -1043,6 +1043,17 @@ then installs from it. Use `--locked` in CI or release workflows: it validates
 that the lockfile matches `wfctl.yaml`, installs exactly from the lock, and never
 writes either file.
 
+Locked installs require a supported version 1 lockfile and stage changes before
+replacing any installed plugins. Entries with
+platform archives require a matching name, version and archive checksum; verified
+warm entries are retained. Legacy entries without platform archives still use the
+registry, but their dependency requirements cannot replace any locked plugin or
+change its version. Incompatible constraints, ambiguous normalized names and
+invalid archives fail before committing the installation. Legacy dependency cycles
+are rejected, and direct symlink cache aliases are not reused. If a filesystem
+error prevents rollback from restoring a prior plugin, the command reports the
+failure and retains the backup for recovery.
+
 `--locked` is only valid for the project lockfile install path. It rejects
 plugin arguments, `--from-config`, `--url`, and `--local` installs so one-off
 installs cannot silently skip lockfile freshness checks.
