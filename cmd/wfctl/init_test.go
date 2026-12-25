@@ -175,7 +175,7 @@ func assertInitTemplateSetupWfctl(t *testing.T, outDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const pin = "GoCodeAlone/setup-wfctl@544467d2d1f47cf0b4a59fd98b52fe8fd2750572 # v1.1.4"
+	const pin = "GoCodeAlone/setup-wfctl@4a3e8d3ec34557eabe95a04e964f50e1d9d06ac1 # v1.1.5"
 	if strings.Count(string(data), pin) != 1 {
 		t.Fatalf("generated release workflow must use exactly one current installer action:\n%s", data)
 	}
