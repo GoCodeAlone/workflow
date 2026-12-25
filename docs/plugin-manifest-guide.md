@@ -14,6 +14,26 @@ When a workflow application uses a plugin module type (e.g., `payments.provider`
 
 ---
 
+## Installed runtime metadata
+
+Checksum-verified registry installations (including locked installs that fall
+back to the registry) preserve the release archive's runtime manifest. The
+installed version uses the selected registry spelling only after the archive's
+name and version match. Existing catalog-only metadata may supplement absent
+fields only for the same release; explicit conflicting runtime declarations
+are rejected before replacing a previous installation. Licensing/signature
+tier declarations must be known and must not conflict; nonempty minimum engine
+versions must be valid even when the catalog is silent, and the greater valid
+floor is retained. This validates installed metadata without changing the
+compatibility resolver or engine-check policy. A legacy archive
+without a manifest can still use the exact-release catalog projection.
+Historical pins do not inherit release-specific metadata from a newer catalog.
+
+This does not change lockfile resolution or dependency installation ordering.
+Reinstall an affected locked package with the corrected CLI to restore runtime
+metadata previously discarded by registry installation. Do not alter its
+checksums or publish a new plugin package solely to work around the installer.
+
 ## plugin.json Structure
 
 ```json
