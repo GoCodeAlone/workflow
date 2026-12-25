@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -95,6 +96,11 @@ func formatPluginSearchResults(plugins []PluginSearchResult) string {
 }
 
 func runPluginInstall(args []string) error {
+	return runPluginInstallWithPins(args, nil)
+}
+
+// Pins are supplied only by an outer locked installation transaction.
+func runPluginInstallWithPins(args []string, pins *lockedDependencyPins) error {
 	fs := flag.NewFlagSet("plugin install", flag.ContinueOnError)
 	var pluginDirVal string
 	var global bool
@@ -293,7 +299,7 @@ func runPluginInstall(args []string) error {
 	// Resolve and install dependencies before installing the plugin itself.
 	if len(manifest.Dependencies) > 0 {
 		resolved := make(map[string]string)
-		if err := resolveDependencies(pluginName, manifest, pluginDirVal, *cfgPath, []string{}, resolved); err != nil {
+		if err := resolveDependenciesWithPins(pluginName, manifest, pluginDirVal, *cfgPath, []string{}, resolved, pins); err != nil {
 			return fmt.Errorf("resolve dependencies for %q: %w", pluginName, err)
 		}
 	}
@@ -578,6 +584,22 @@ func installGlobalPluginTransaction(pluginDir, pluginName string, manifest *Regi
 }
 
 func commitGlobalPluginTransaction(stagingRoot, pluginDir string) error {
+	return commitPluginTransaction(stagingRoot, pluginDir, nil)
+}
+
+// A locked transaction validates the final renamed tree before releasing backups.
+func commitPluginTransaction(stagingRoot, pluginDir string, validate func() error) error {
+	return commitPluginTransactionWithOps(stagingRoot, pluginDir, validate, pluginTransactionOps{rename: os.Rename, removeAll: os.RemoveAll})
+}
+
+// Restrict the filesystem seam to the two mutation operations so failed
+// restoration can be exercised portably without filesystem privilege tricks.
+type pluginTransactionOps struct {
+	rename    func(string, string) error
+	removeAll func(string) error
+}
+
+func commitPluginTransactionWithOps(stagingRoot, pluginDir string, validate func() error, ops pluginTransactionOps) error {
 	entries, err := os.ReadDir(stagingRoot)
 	if err != nil {
 		return fmt.Errorf("read global plugin staging root: %w", err)
@@ -591,22 +613,39 @@ func commitGlobalPluginTransaction(stagingRoot, pluginDir string) error {
 	if err != nil {
 		return fmt.Errorf("create global plugin backup root: %w", err)
 	}
-	defer os.RemoveAll(backupRoot) //nolint:errcheck
+	removeBackup := true
+	defer func() {
+		if removeBackup {
+			_ = os.RemoveAll(backupRoot) //nolint:errcheck
+		}
+	}()
 
 	type movedPlugin struct {
 		name      string
 		hadBackup bool
 	}
 	var moved []movedPlugin
-	rollback := func() {
+	rollback := func() error {
+		var failures []error
 		for i := len(moved) - 1; i >= 0; i-- {
 			name := moved[i].name
 			target := filepath.Join(pluginDir, name)
-			_ = os.RemoveAll(target) //nolint:errcheck
+			if err := ops.removeAll(target); err != nil {
+				failures = append(failures, fmt.Errorf("remove failed candidate %s: %w", target, err))
+				continue
+			}
 			if moved[i].hadBackup {
-				_ = os.Rename(filepath.Join(backupRoot, name), target) //nolint:errcheck
+				if err := ops.rename(filepath.Join(backupRoot, name), target); err != nil {
+					failures = append(failures, fmt.Errorf("restore prior plugin %s: %w", target, err))
+				}
 			}
 		}
+		if len(failures) > 0 {
+			// Never destroy the only prior copy after an incomplete rollback.
+			removeBackup = false
+			return fmt.Errorf("plugin transaction rollback incomplete; backup retained at %s: %w", backupRoot, errors.Join(failures...))
+		}
+		return nil
 	}
 
 	for _, entry := range entries {
@@ -619,24 +658,26 @@ func commitGlobalPluginTransaction(stagingRoot, pluginDir string) error {
 		backup := filepath.Join(backupRoot, name)
 
 		hadBackup := false
-		if _, statErr := os.Stat(target); statErr == nil {
+		if _, statErr := os.Lstat(target); statErr == nil {
 			hadBackup = true
-			if err := os.Rename(target, backup); err != nil {
-				rollback()
-				return fmt.Errorf("preserve existing global plugin dir %s: %w", target, err)
+			if err := ops.rename(target, backup); err != nil {
+				return errors.Join(fmt.Errorf("preserve existing plugin dir %s: %w", target, err), rollback())
 			}
 		} else if !os.IsNotExist(statErr) {
-			rollback()
-			return fmt.Errorf("stat global plugin dir %s: %w", target, statErr)
+			return errors.Join(fmt.Errorf("stat plugin dir %s: %w", target, statErr), rollback())
 		}
 
 		moved = append(moved, movedPlugin{name: name, hadBackup: hadBackup})
-		if err := os.Rename(source, target); err != nil {
-			rollback()
-			return fmt.Errorf("install global plugin dir %s: %w", target, err)
+		if err := ops.rename(source, target); err != nil {
+			return errors.Join(fmt.Errorf("install plugin dir %s: %w", target, err), rollback())
 		}
 	}
 
+	if validate != nil {
+		if err := validate(); err != nil {
+			return errors.Join(fmt.Errorf("verify committed plugin transaction: %w", err), rollback())
+		}
+	}
 	return nil
 }
 
@@ -1074,6 +1115,10 @@ func runPluginInfo(args []string) error {
 // empty, the URL must be a GitHub release download so checksums.txt can be
 // auto-fetched. Non-GitHub URLs with no SHA and skipChecksum=false are rejected.
 func installFromURL(rawURL, pluginDir, expectedSHA256 string, skipChecksum bool) error {
+	return installFromURLWithIdentity(rawURL, pluginDir, expectedSHA256, skipChecksum, "", "")
+}
+
+func installFromURLWithIdentity(rawURL, pluginDir, expectedSHA256 string, skipChecksum bool, expectedName, expectedVersion string) error {
 	url := rawURL
 	fmt.Fprintf(os.Stderr, "Downloading %s...\n", url)
 	data, err := downloadURL(url)
@@ -1125,6 +1170,9 @@ func installFromURL(rawURL, pluginDir, expectedSHA256 string, skipChecksum bool)
 	}
 
 	pluginName := normalizePluginName(pj.Name)
+	if expectedName != "" && (pluginName != expectedName || !samePluginVersion(pj.Version, expectedVersion)) {
+		return fmt.Errorf("archive identity %q@%s does not match locked %q@%s", pluginName, pj.Version, expectedName, expectedVersion)
+	}
 	destDir := filepath.Join(pluginDir, pluginName)
 
 	// Prepare a staging directory alongside the final destination so that any

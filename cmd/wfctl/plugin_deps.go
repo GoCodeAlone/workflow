@@ -226,6 +226,18 @@ func resolveDependencies(
 	chain []string,
 	resolved map[string]string,
 ) error {
+	return resolveDependenciesWithPins(pluginName, manifest, pluginDir, cfgPath, chain, resolved, nil)
+}
+
+func resolveDependenciesWithPins(
+	pluginName string,
+	manifest *RegistryManifest,
+	pluginDir string,
+	cfgPath string,
+	chain []string,
+	resolved map[string]string,
+	pins *lockedDependencyPins,
+) error {
 	if len(manifest.Dependencies) == 0 {
 		return nil
 	}
@@ -237,6 +249,21 @@ func resolveDependencies(
 	mr := NewMultiRegistry(cfg)
 
 	for _, dep := range manifest.Dependencies {
+		if pins != nil {
+			name := normalizePluginName(dep.Name)
+			if !validLockedPluginName(name) {
+				return fmt.Errorf("invalid locked dependency name %q", dep.Name)
+			}
+			pins.edges[normalizePluginName(pluginName)] = append(pins.edges[normalizePluginName(pluginName)], name)
+			if version, pinned := pins.versions[name]; pinned {
+				// The outer transaction validates every pin independently, even if
+				// the dependency's own lock entry is ordered after this plugin.
+				if err := checkVersionConstraints(dep, version); err != nil {
+					return fmt.Errorf("locked dependency %q of %q: %w", dep.Name, pluginName, err)
+				}
+				continue
+			}
+		}
 		// Circular dependency check.
 		for _, ancestor := range chain {
 			if ancestor == dep.Name {
@@ -279,7 +306,7 @@ func resolveDependencies(
 
 		// Recursively resolve this dependency's own dependencies first.
 		childChain := append(chain, pluginName) //nolint:gocritic // intentional slice extension
-		if err := resolveDependencies(dep.Name, depManifest, pluginDir, cfgPath, childChain, resolved); err != nil {
+		if err := resolveDependenciesWithPins(dep.Name, depManifest, pluginDir, cfgPath, childChain, resolved, pins); err != nil {
 			return err
 		}
 
