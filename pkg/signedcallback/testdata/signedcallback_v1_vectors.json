@@ -1,0 +1,789 @@
+{
+  "schema_version": "1",
+  "contract": "canonical-hmac-v1",
+  "source_refs": [
+    "Synthetic fixtures for the canonical v1 wire contract documented in package signedcallback"
+  ],
+  "vectors": [
+    {
+      "name": "positive_empty_body",
+      "description": "Empty POST body with canonical SHA-256 of empty bytes",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "expected_method": "POST",
+      "expected_uri": "/callbacks/v1",
+      "strict_hex_nonce": true,
+      "body": "",
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical_string": "v1\nPOST\n/callbacks/v1\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n2026-12-25T10:00:00Z\n0123456789abcdef0123456789abcdef",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": true
+    },
+    {
+      "name": "positive_nested_event_rfc3339nano",
+      "description": "Nested synthetic event payload with RFC3339Nano timestamp",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1/events/records",
+      "expected_method": "POST",
+      "expected_uri": "/callbacks/v1/events/records",
+      "strict_hex_nonce": true,
+      "body": "{\"event\":\"example.record.changed\",\"sender\":\"example-service\",\"context\":{\"account\":\"example-account\",\"request\":\"request-001\",\"collection\":\"collection-example\",\"record\":\"record-001\",\"reference\":\"reference-001\"},\"group\":\"example-group\",\"category\":\"example-category\",\"identifier\":\"object-001\",\"revision\":\"revision-001\",\"summary\":\"Synthetic callback fixture\",\"result\":\"ok\",\"observed_at\":\"2026-12-25T09:59:58Z\"}",
+      "body_sha256": "72452c14e7f812a2700c87fd71312d3d7968225fa1b430ef9eba8e646358898c",
+      "canonical_string": "v1\nPOST\n/callbacks/v1/events/records\n72452c14e7f812a2700c87fd71312d3d7968225fa1b430ef9eba8e646358898c\n2026-12-25T09:59:59.123456789Z\nfedcba9876543210fedcba9876543210",
+      "key_id": "fixture-event-key",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-event-key"
+        ],
+        "WFCompute-Nonce": [
+          "fedcba9876543210fedcba9876543210"
+        ],
+        "WFCompute-Signature": [
+          "LYGCSUoMJT2ixsk5BW5oEi/C/q96F6ygPy4a3ax8ji8="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T09:59:59.123456789Z"
+        ]
+      },
+      "expected_valid": true
+    },
+    {
+      "name": "positive_raw_query_uri",
+      "description": "Raw query parameters preserved verbatim in RequestURI",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1?env=staging\u0026v=2",
+      "expected_method": "POST",
+      "expected_uri": "/callbacks/v1?env=staging\u0026v=2",
+      "strict_hex_nonce": true,
+      "body": "{\"event\":\"ping\"}",
+      "body_sha256": "2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c",
+      "canonical_string": "v1\nPOST\n/callbacks/v1?env=staging\u0026v=2\n2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c\n2026-12-25T10:00:00Z\n0123456789abcdef0123456789abcdef",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "2t69pSCrpabHd8RSQ6JQdrlbDq5xtjjPJxcZ+oz3MBg="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": true
+    },
+    {
+      "name": "positive_skew_exact_minus_300s",
+      "description": "Timestamp at exact -300s boundary is accepted",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "max_skew_seconds": 300,
+      "strict_hex_nonce": true,
+      "body": "{\"event\":\"ping\"}",
+      "body_sha256": "2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c",
+      "canonical_string": "v1\nPOST\n/callbacks/v1\n2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c\n2026-12-25T09:55:00Z\n0123456789abcdef0123456789abcdef",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "6S/CiqLFWyK4oJ8woK8AgE7t9gAKyDlVh0cYtx/e5nk="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T09:55:00Z"
+        ]
+      },
+      "expected_valid": true
+    },
+    {
+      "name": "positive_skew_exact_plus_300s",
+      "description": "Timestamp at exact +300s boundary is accepted",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "max_skew_seconds": 300,
+      "strict_hex_nonce": true,
+      "body": "{\"event\":\"ping\"}",
+      "body_sha256": "2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c",
+      "canonical_string": "v1\nPOST\n/callbacks/v1\n2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c\n2026-12-25T10:05:00Z\n0123456789abcdef0123456789abcdef",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "BYZwHNnpH9Xym7MLTb8kUTyDGv2mw+YSdnZnduDCoeg="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:05:00Z"
+        ]
+      },
+      "expected_valid": true
+    },
+    {
+      "name": "positive_legacy_rfc3339_offset",
+      "description": "Legacy accepted RFC3339 timestamp with numeric timezone offset preserves exact raw header string in MAC",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "max_skew_seconds": 300,
+      "strict_hex_nonce": true,
+      "body": "{\"event\":\"ping\"}",
+      "body_sha256": "2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c",
+      "canonical_string": "v1\nPOST\n/callbacks/v1\n2e7cda3ca871a2f6dadd2ace4a66385bdefba7d32c11f8846fb0b628f354f82c\n2026-12-25T12:00:00+02:00\n0123456789abcdef0123456789abcdef",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "dAarAUL8tz2Y2FEyv3pJHIEsDDtLhVRdKZsngDeRsdw="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T12:00:00+02:00"
+        ]
+      },
+      "expected_valid": true
+    },
+    {
+      "name": "negative_missing_wfcompute_key_id",
+      "description": "Missing required header WFCompute-Key-Id",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "missing_header"
+    },
+    {
+      "name": "negative_missing_wfcompute_timestamp",
+      "description": "Missing required header WFCompute-Timestamp",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "missing_header"
+    },
+    {
+      "name": "negative_missing_wfcompute_nonce",
+      "description": "Missing required header WFCompute-Nonce",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "missing_header"
+    },
+    {
+      "name": "negative_missing_wfcompute_signature",
+      "description": "Missing required header WFCompute-Signature",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "missing_header"
+    },
+    {
+      "name": "negative_duplicate_wfcompute_key_id",
+      "description": "Duplicate required header WFCompute-Key-Id must fail closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1",
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "duplicate_header"
+    },
+    {
+      "name": "negative_duplicate_wfcompute_timestamp",
+      "description": "Duplicate required header WFCompute-Timestamp must fail closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z",
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "duplicate_header"
+    },
+    {
+      "name": "negative_duplicate_wfcompute_nonce",
+      "description": "Duplicate required header WFCompute-Nonce must fail closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef",
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "duplicate_header"
+    },
+    {
+      "name": "negative_duplicate_wfcompute_signature",
+      "description": "Duplicate required header WFCompute-Signature must fail closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI=",
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "duplicate_header"
+    },
+    {
+      "name": "negative_malformed_timestamp",
+      "description": "Non-RFC3339 timestamp fails closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "not-a-timestamp"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "malformed_header"
+    },
+    {
+      "name": "negative_oversized_timestamp",
+      "description": "Timestamp exceeding 40 bytes fails closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00.000000000000000000000Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "malformed_header"
+    },
+    {
+      "name": "negative_timestamp_too_old",
+      "description": "Timestamp at -301s outside allowed ±300s skew fails closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "max_skew_seconds": 300,
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "C4k9U1QO4ptJMUg0du2fl8zy3xUHUSi+4php4KINpXI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T09:54:59Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "timestamp_skew"
+    },
+    {
+      "name": "negative_timestamp_too_future",
+      "description": "Timestamp at +301s outside allowed ±300s skew fails closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "max_skew_seconds": 300,
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "3R0iqd2b7SuWSWN5N9ernawhzHtRMSw4BvjXZxj76BA="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:05:01Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "timestamp_skew"
+    },
+    {
+      "name": "negative_uppercase_nonce_strict_mode",
+      "description": "Uppercase hex nonce rejected when strict 32-char lowercase hex mode is enabled",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "strict_hex_nonce": true,
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789ABCDEF0123456789ABCDEF"
+        ],
+        "WFCompute-Signature": [
+          "zKnA5/1hmpVZjLxZaoHa/Y0p1i8qAXA7KJ2OQallrhg="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "malformed_header"
+    },
+    {
+      "name": "negative_truncated_signature",
+      "description": "Signature not equal to 44 standard base64 chars fails closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI"
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "malformed_header"
+    },
+    {
+      "name": "negative_non_strict_base64_signature",
+      "description": "Signature with non-zero trailing pad bits rejected by base64.StdEncoding.Strict()",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB"
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "malformed_header"
+    },
+    {
+      "name": "negative_unknown_key_id",
+      "description": "Unknown or rotated-out key_id fails closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "known_keys": {
+        "fixture-key-1": "test-fixture-hmac-secret-32-bytes-minimum-key-material"
+      },
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-unknown"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "unknown_key"
+    },
+    {
+      "name": "negative_cross_tenant_key_secret_mismatch",
+      "description": "Request signed with tenant A secret presented with tenant B key_id fails closed",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "tenant-b-key",
+      "secret": "different-tenant-hmac-secret-32-bytes-minimum-material",
+      "known_keys": {
+        "tenant-a-key": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+        "tenant-b-key": "different-tenant-hmac-secret-32-bytes-minimum-material"
+      },
+      "headers": {
+        "WFCompute-Key-Id": [
+          "tenant-b-key"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "invalid_signature"
+    },
+    {
+      "name": "negative_method_mismatch_in_mac",
+      "description": "Signature computed for POST fails when verified as GET",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "GET",
+      "request_uri": "/callbacks/v1",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "invalid_signature"
+    },
+    {
+      "name": "negative_expected_method_mismatch",
+      "description": "Expected method guard rejects GET when POST is required",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "GET",
+      "request_uri": "/callbacks/v1",
+      "expected_method": "POST",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "method_mismatch"
+    },
+    {
+      "name": "negative_altered_query_param",
+      "description": "Adding or altering a query parameter breaks canonical RequestURI MAC",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1?env=staging\u0026v=3",
+      "body": "{\"event\":\"ping\"}",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "2t69pSCrpabHd8RSQ6JQdrlbDq5xtjjPJxcZ+oz3MBg="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "invalid_signature"
+    },
+    {
+      "name": "negative_expected_uri_mismatch",
+      "description": "Expected URI guard rejects mismatched path",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "expected_uri": "/callbacks/v1/events/records",
+      "body": "",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "wiMy+zqssoqpJi70QWgLYR69CpeczVS6nw7BMJlYCZI="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "uri_mismatch"
+    },
+    {
+      "name": "negative_body_whitespace_mutation",
+      "description": "Adding trailing JSON whitespace breaks exact raw body SHA-256 MAC",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1/events/records",
+      "body": "{\"event\":\"example.record.changed\",\"sender\":\"example-service\",\"context\":{\"account\":\"example-account\",\"request\":\"request-001\",\"collection\":\"collection-example\",\"record\":\"record-001\",\"reference\":\"reference-001\"},\"group\":\"example-group\",\"category\":\"example-category\",\"identifier\":\"object-001\",\"revision\":\"revision-001\",\"summary\":\"Synthetic callback fixture\",\"result\":\"ok\",\"observed_at\":\"2026-12-25T09:59:58Z\"} ",
+      "key_id": "fixture-event-key",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-event-key"
+        ],
+        "WFCompute-Nonce": [
+          "fedcba9876543210fedcba9876543210"
+        ],
+        "WFCompute-Signature": [
+          "LYGCSUoMJT2ixsk5BW5oEi/C/q96F6ygPy4a3ax8ji8="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T09:59:59.123456789Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "invalid_signature"
+    },
+    {
+      "name": "negative_body_exceeds_max_bytes",
+      "description": "Body exceeding max_body_bytes fails closed with body_too_large",
+      "now_utc": "2026-12-25T10:00:00Z",
+      "method": "POST",
+      "request_uri": "/callbacks/v1",
+      "max_body_bytes": 8,
+      "body": "{\"event\":\"ping\"}",
+      "key_id": "fixture-key-1",
+      "secret": "test-fixture-hmac-secret-32-bytes-minimum-key-material",
+      "headers": {
+        "WFCompute-Key-Id": [
+          "fixture-key-1"
+        ],
+        "WFCompute-Nonce": [
+          "0123456789abcdef0123456789abcdef"
+        ],
+        "WFCompute-Signature": [
+          "2t69pSCrpabHd8RSQ6JQdrlbDq5xtjjPJxcZ+oz3MBg="
+        ],
+        "WFCompute-Timestamp": [
+          "2026-12-25T10:00:00Z"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_kind": "body_too_large"
+    }
+  ]
+}
