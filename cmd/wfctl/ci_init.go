@@ -59,6 +59,26 @@ Options:
 		outPath = defaultOutput
 	}
 
+	// Preflight effective imported registries too, without changing the existing
+	// bootstrap generator's choice of source fields.
+	if len(cfg.Imports) > 0 {
+		resolved, err := config.LoadFromFile(*configFile)
+		if err != nil {
+			return fmt.Errorf("preflight registry retention imports: %w", err)
+		}
+		if resolved.CI != nil {
+			if err := rejectUnsupportedRegistryRetention(resolved.CI.Registries); err != nil {
+				return err
+			}
+		}
+	}
+	// Refuse unsupported retention before writing any generated file. An old
+	// or separately pinned CLI in a generated schedule must not bypass this gate.
+	retentionContent, err := generateRetentionYML(&cfg)
+	if err != nil {
+		return err
+	}
+
 	if err := writeFile(outPath, content); err != nil {
 		return err
 	}
@@ -75,7 +95,6 @@ Options:
 			fmt.Printf("wrote %s\n", deployPath)
 		}
 
-		retentionContent := generateRetentionYML(&cfg)
 		if retentionContent != "" {
 			retPath := ".github/workflows/registry-retention.yml"
 			if err := writeFile(retPath, retentionContent); err != nil {
@@ -320,11 +339,14 @@ func configHasMigrations(cfg *config.WorkflowConfig) bool {
 	return cfg != nil && cfg.CI != nil && len(cfg.CI.Migrations) > 0
 }
 
-// generateRetentionYML emits registry-retention.yml when any registry has a
-// retention block with a schedule. Returns empty string if not needed.
-func generateRetentionYML(cfg *config.WorkflowConfig) string {
+// generateRetentionYML emits registry-retention.yml for supported scheduled
+// providers. A configured unsupported provider fails before any output is written.
+func generateRetentionYML(cfg *config.WorkflowConfig) (string, error) {
 	if cfg == nil || cfg.CI == nil {
-		return ""
+		return "", nil
+	}
+	if err := rejectUnsupportedRegistryRetention(cfg.CI.Registries); err != nil {
+		return "", err
 	}
 
 	type retEntry struct {
@@ -342,7 +364,7 @@ func generateRetentionYML(cfg *config.WorkflowConfig) string {
 		entries = append(entries, retEntry{reg.Name, reg.Retention.Schedule, envVar})
 	}
 	if len(entries) == 0 {
-		return ""
+		return "", nil
 	}
 
 	var sb strings.Builder
@@ -368,7 +390,7 @@ func generateRetentionYML(cfg *config.WorkflowConfig) string {
 		}
 	}
 
-	return sb.String()
+	return sb.String(), nil
 }
 
 // sortedEnvNames returns env names with non-approval envs first, then approval envs.
