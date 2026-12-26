@@ -352,62 +352,6 @@
     "uses": "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"
   },
   {
-    "path": ".github/workflows/benchmark.yml",
-    "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
-    "nodeSHA256": "53ad3f241f5c8d1d03bf90f108b1cc142bb2f4639861d07e4ecc910983808995",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "rationale": "Focused frozen benchmark repair action."
-  },
-  {
-    "path": ".github/workflows/benchmark.yml",
-    "uses": "actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c",
-    "nodeSHA256": "3b92311008c1e3065d7d0ca24fc10055eea8b50ab3710510ac9f648210959113",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "rationale": "Focused frozen benchmark repair action."
-  },
-  {
-    "path": ".github/workflows/benchmark.yml",
-    "uses": "actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
-    "nodeSHA256": "d6511486d7f0d7044978b8c71828add2508e72a9897718b7a91fdf151ffb3c49",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "rationale": "Focused frozen benchmark repair action."
-  },
-  {
-    "path": ".github/workflows/benchmark.yml",
-    "uses": "actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae",
-    "nodeSHA256": "75285419b94ac7c3e82c6bcdff625ac1aab862ff09465c03b7f67b5f68a187f2",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "rationale": "Focused frozen benchmark repair action."
-  },
-  {
-    "path": ".github/workflows/benchmark.yml",
-    "uses": "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
-    "nodeSHA256": "b1570fa9a4d99988920c8c534c481885469c1dfaca2327d7c088e35dadb1a568",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "rationale": "Focused frozen benchmark repair action."
-  },
-  {
-    "path": ".github/workflows/benchmark.yml",
-    "uses": "actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae",
-    "nodeSHA256": "89a251c63db3bcac9145c65adeb9dddd48afdd5c8cb13a9ad5ae16a3cd3f526f",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "rationale": "Focused frozen benchmark repair action."
-  },
-  {
-    "path": ".github/workflows/benchmark.yml",
-    "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
-    "nodeSHA256": "1405962dcbf154f33a16a10fef5272ba0a865f20dfe11358a522e310e29dab1c",
-    "contextSHA256": "f61f9a7dce18191c1aa1691ed6babcadb6718099580f42d3f7604552eeae8571",
-    "state": "active",
-    "rationale": "Focused frozen benchmark repair action."
-  },
-  {
     "path": ".github/workflows/codeql.yml",
     "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
     "nodeSHA256": "ce86ea22c3fe1b6ca8059cb204398b44c1700e22b3f4d85d9987d31352b96295",
@@ -516,7 +460,7 @@
     "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
     "nodeSHA256": "32155e7b8fe9c4c77ac9f5d895cfbb4ef75b9c47a35f82ae83f07ddb377dc0c1",
     "contextSHA256": "eb90138f513dff0b0bf91d9ea7a581f7fdf5bd0f2d7fdbfbd4e7b506fe0b0c86",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact paired benchmark action; inert review inventory."
   },
   {
@@ -524,7 +468,7 @@
     "uses": "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10",
     "nodeSHA256": "186e6c82f2adc16f8c915a4adbd3c436427d5954d07664748fd445bf98b7ef25",
     "contextSHA256": "eb90138f513dff0b0bf91d9ea7a581f7fdf5bd0f2d7fdbfbd4e7b506fe0b0c86",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact paired benchmark action; inert review inventory."
   },
   {
@@ -532,7 +476,7 @@
     "uses": "actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c",
     "nodeSHA256": "3b92311008c1e3065d7d0ca24fc10055eea8b50ab3710510ac9f648210959113",
     "contextSHA256": "eb90138f513dff0b0bf91d9ea7a581f7fdf5bd0f2d7fdbfbd4e7b506fe0b0c86",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact paired benchmark action; inert review inventory."
   },
   {
@@ -540,7 +484,7 @@
     "uses": "actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
     "nodeSHA256": "30add2fcd5a271d0cd7d3129bbdefe0a5087f946accc8b795c88216b94d4302c",
     "contextSHA256": "eb90138f513dff0b0bf91d9ea7a581f7fdf5bd0f2d7fdbfbd4e7b506fe0b0c86",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact paired benchmark action; inert review inventory."
   },
   {
@@ -548,7 +492,7 @@
     "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
     "nodeSHA256": "5b77efd23b17baa5060e10a24524f7d329260b52fb3a0adda52c1f1cdc6e356e",
     "contextSHA256": "eb90138f513dff0b0bf91d9ea7a581f7fdf5bd0f2d7fdbfbd4e7b506fe0b0c86",
-    "state": "staged",
+    "state": "active",
     "rationale": "Exact paired benchmark action; inert review inventory."
   },
   {
