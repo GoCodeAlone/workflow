@@ -270,12 +270,12 @@ func (s *WhileStep) buildChildContext(parent *PipelineContext, index int) *Pipel
 		childOutputs[k] = out
 	}
 
-	return &PipelineContext{
+	return inheritChildTemplatePolicy(parent, &PipelineContext{
 		TriggerData: childTrigger,
 		StepOutputs: childOutputs,
 		Current:     childCurrent,
 		Metadata:    childMeta,
-	}
+	})
 }
 
 // resolveAccumValue extracts the actual value for accumulation.
