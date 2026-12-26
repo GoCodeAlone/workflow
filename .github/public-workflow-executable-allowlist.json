@@ -102,5 +102,53 @@
     "sha256": "41e2461f85f58899cb25ab208161484a602dfccaba4d61c4829b3e5b84e00602",
     "state": "staged",
     "rationale": "Exact wrapper transitively pins standalone Go canary source."
+  },
+  {
+    "path": "scripts/audit-cloud-symbols.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "3a738bda6559785d9b5774569b29244913e47f5f8d089993351efd7969ff37de",
+    "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
+    "state": "staged",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/check-public-workflow-policy.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "3a738bda6559785d9b5774569b29244913e47f5f8d089993351efd7969ff37de",
+    "sha256": "add66fb0a04fa2891652b4f7f12c38c7765c93945e0333ab6302d6ba6e3f1a25",
+    "state": "staged",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/test-audit-cloud-symbols.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "3a738bda6559785d9b5774569b29244913e47f5f8d089993351efd7969ff37de",
+    "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
+    "state": "staged",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/test-check-public-workflow-policy.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "3a738bda6559785d9b5774569b29244913e47f5f8d089993351efd7969ff37de",
+    "sha256": "18357d489174ee021c5a90e75d1108576f9aa0d2506b193acfa3e56f82593703",
+    "state": "staged",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/test-postgres-race.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "3a738bda6559785d9b5774569b29244913e47f5f8d089993351efd7969ff37de",
+    "sha256": "dadf4603b3e73c1bbed9607e362a2ebfe56deee337fd2291710e5197e323915a",
+    "state": "staged",
+    "rationale": "Reviewed native socket-only PostgreSQL fixture and exact no-skip race receipt gate; no Docker, provider authentication, or shared database."
+  },
+  {
+    "path": "scripts/test-sqlpool-postgres-tls.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "3a738bda6559785d9b5774569b29244913e47f5f8d089993351efd7969ff37de",
+    "sha256": "42993512031dba715ac005ce7a965ee547132bc79c7057cafd6c5f07f4bbfea2",
+    "state": "staged",
+    "rationale": "Exact owned native PG16 TLS fixture with mandatory named race receipts and cleanup; no provider authentication or remote database."
   }
 ]
