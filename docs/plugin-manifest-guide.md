@@ -29,6 +29,14 @@ compatibility resolver or engine-check policy. A legacy archive
 without a manifest can still use the exact-release catalog projection.
 Historical pins do not inherit release-specific metadata from a newer catalog.
 
+`wfctl plugin info` reads both legacy capability objects and runtime capability
+declaration arrays. Arrays require a valid runtime manifest matching the requested
+plugin name (with the existing prefix normalization) and unambiguous, nonblank
+relationship declarations. Info displays these relationships and the runtime's
+top-level type lists; the local repository fallback used by
+`wfctl plugin update` also accepts either schema without altering the installed
+manifest or changing update identity and checksum checks.
+
 This does not change lockfile resolution or dependency installation ordering.
 Reinstall an affected locked package with the corrected CLI to restore runtime
 metadata previously discarded by registry installation. Do not alter its
