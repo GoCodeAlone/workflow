@@ -107,20 +107,7 @@ func (p *Plugin) ModuleFactories() map[string]plugin.ModuleFactory {
 			return sqliteStorage
 		},
 		"database.workflow": func(name string, cfg map[string]any) modular.Module {
-			dbConfig := module.DatabaseConfig{}
-			if driver, ok := cfg["driver"].(string); ok {
-				dbConfig.Driver = driver
-			}
-			if dsn, ok := cfg["dsn"].(string); ok {
-				dbConfig.DSN = dsn
-			}
-			if maxOpen, ok := cfg["maxOpenConns"].(float64); ok {
-				dbConfig.MaxOpenConns = int(maxOpen)
-			}
-			if maxIdle, ok := cfg["maxIdleConns"].(float64); ok {
-				dbConfig.MaxIdleConns = int(maxIdle)
-			}
-			return module.NewWorkflowDatabase(name, dbConfig)
+			return module.NewConfiguredWorkflowDatabase(name, cfg)
 		},
 		"database.partitioned": func(name string, cfg map[string]any) modular.Module {
 			partCfg := module.PartitionedDatabaseConfig{}
