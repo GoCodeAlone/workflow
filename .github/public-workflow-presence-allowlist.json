@@ -128,5 +128,11 @@
     "contextSHA256": "d1a089ddeb4fcb99204cfb966e410e36b2e6564b5a19e3d7474806898be12a4b",
     "state": "staged",
     "presence": "present"
+  },
+  {
+    "path": ".github/workflows/benchmark.yml",
+    "contextSHA256": "696ecdd648d6dafeae177afcfc727d0aa3545dbfec16460b665fbc7de6bb8a81",
+    "state": "staged",
+    "presence": "present"
   }
 ]
