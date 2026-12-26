@@ -5,7 +5,7 @@ go 1.27.2
 replace github.com/GoCodeAlone/workflow => ../
 
 require (
-	github.com/GoCodeAlone/modular v1.14.0
+	github.com/GoCodeAlone/modular v1.15.0
 	github.com/GoCodeAlone/workflow v0.0.0-00010101000000-000000000000
 	google.golang.org/protobuf v1.36.12
 )

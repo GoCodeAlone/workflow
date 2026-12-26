@@ -9,8 +9,8 @@ github.com/DataDog/datadog-go/v5 v5.8.3 h1:s58CUJ9s8lezjhTNJO/SxkPBv2qZjS3ktpRSq
 github.com/DataDog/datadog-go/v5 v5.8.3/go.mod h1:K9kcYBlxkcPP8tvvjZZKs/m1edNAUFzBbdpTUKfCsuw=
 github.com/GoCodeAlone/go-plugin v1.8.0 h1:lTiPMBFpuVOrBa6DSgPUaRR6V3o7eSMDbKT78nTIGvc=
 github.com/GoCodeAlone/go-plugin v1.8.0/go.mod h1:T12fCYIHpr5WxUH8puSRZhVxANi9dTgjwTdCOCYxDbw=
-github.com/GoCodeAlone/modular v1.14.0 h1:3rl+e+mWjx9deMQf5Zqa2ereLXVJmzicmX4toam8dXY=
-github.com/GoCodeAlone/modular v1.14.0/go.mod h1:vGnvpIQpJ010NNjZPH4o5COJVkAViMwkvv6TVD/fPBI=
+github.com/GoCodeAlone/modular v1.15.0 h1:WsJ7VztlZfHcNGEEl6tAWIsRIvnQzbG6m3SuQpmXVZo=
+github.com/GoCodeAlone/modular v1.15.0/go.mod h1:vGnvpIQpJ010NNjZPH4o5COJVkAViMwkvv6TVD/fPBI=
 github.com/GoCodeAlone/modular/modules/auth v1.21.0 h1:GMitoza539j5xpAxIfLjja6giPcyxtkkeCth9/yCImM=
 github.com/GoCodeAlone/modular/modules/auth v1.21.0/go.mod h1:nwzmDdfO2iw3dRvOfkbJzFpITMzHfSAYdyrY6U3JB4c=
 github.com/GoCodeAlone/modular/modules/cache v1.20.0 h1:nrynO74PmgpE/Bp1AsHfxYjXOD9fyO7JDwbnY9uuuLA=

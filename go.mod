@@ -13,7 +13,7 @@ require (
 	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/GoCodeAlone/go-plugin v1.8.0
-	github.com/GoCodeAlone/modular v1.14.0
+	github.com/GoCodeAlone/modular v1.15.0
 	github.com/GoCodeAlone/modular/modules/auth v1.21.0
 	github.com/GoCodeAlone/modular/modules/cache v1.20.0
 	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.0
