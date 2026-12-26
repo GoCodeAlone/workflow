@@ -74,7 +74,7 @@ func (s *StateMachineGetStep) Execute(_ context.Context, pc *PipelineContext) (*
 		return nil, fmt.Errorf("statemachine_get step %q: failed to resolve entity_id: %w", s.name, err)
 	}
 
-	instance, err := engine.GetInstance(entityID)
+	instance, err := engine.GetInstanceSnapshot(entityID)
 	if err != nil {
 		return nil, fmt.Errorf("statemachine_get step %q: instance not found: %w", s.name, err)
 	}

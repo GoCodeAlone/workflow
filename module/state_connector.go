@@ -122,7 +122,7 @@ func (c *StateMachineStateConnector) Start(ctx context.Context) error {
 	for _, mapping := range c.mappings {
 		if engine, ok := c.findStateMachineByName(mapping.StateMachine); ok {
 			// Get all instances for this engine
-			instances, err := engine.GetAllInstances()
+			instances, err := engine.GetAllInstancesSnapshot()
 			if err == nil {
 				for _, instance := range instances {
 					// Set the initial state in the tracker
@@ -184,7 +184,7 @@ func (c *StateMachineStateConnector) UpdateResourceState(resourceType, resourceI
 	}
 
 	// Get instance state
-	instance, err := engine.GetInstance(resourceID)
+	instance, err := engine.GetInstanceSnapshot(resourceID)
 	if err != nil {
 		return fmt.Errorf("failed to get state machine instance: %w", err)
 	}

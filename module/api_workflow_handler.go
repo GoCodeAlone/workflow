@@ -80,7 +80,7 @@ func (h *RESTAPIHandler) syncResourceStateFromEngine(instanceId, resourceId stri
 	var stableCount int
 	deadline := time.Now().Add(maxWait)
 	for time.Now().Before(deadline) {
-		inst, err := engine.GetInstance(instanceId)
+		inst, err := engine.GetInstanceSnapshot(instanceId)
 		if err != nil || inst == nil {
 			return
 		}
@@ -96,7 +96,7 @@ func (h *RESTAPIHandler) syncResourceStateFromEngine(instanceId, resourceId stri
 		time.Sleep(pollInterval)
 	}
 
-	instance, err := engine.GetInstance(instanceId)
+	instance, err := engine.GetInstanceSnapshot(instanceId)
 	if err != nil || instance == nil {
 		return
 	}
@@ -303,7 +303,7 @@ func (h *RESTAPIHandler) handleTransition(resourceId string, w http.ResponseWrit
 
 	// Check if the workflow instance exists, and create it if it doesn't
 	if isStateMachineEngine {
-		existingInstance, err := stateMachineEngine.GetInstance(instanceId)
+		existingInstance, err := stateMachineEngine.GetInstanceSnapshot(instanceId)
 		if err != nil || existingInstance == nil {
 			if workflowType == "" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -393,7 +393,15 @@ func (h *RESTAPIHandler) handleTransition(resourceId string, w http.ResponseWrit
 	case interface {
 		GetInstance(instanceID string) (*WorkflowInstance, error)
 	}:
-		instance, err := e.GetInstance(instanceId)
+		var instance *WorkflowInstance
+		var err error
+		if snapshotter, ok := e.(interface {
+			GetInstanceSnapshot(string) (*WorkflowInstance, error)
+		}); ok {
+			instance, err = snapshotter.GetInstanceSnapshot(instanceId)
+		} else {
+			instance, err = e.GetInstance(instanceId)
+		}
 		if err == nil && instance != nil {
 			currentState = instance.CurrentState
 			h.logger.Debug(fmt.Sprintf("Retrieved current state from engine: %s", currentState))
@@ -518,7 +526,7 @@ func (h *RESTAPIHandler) handleSubAction(resourceId, subAction string, w http.Re
 	maps.Copy(workflowData, body)
 
 	// Ensure workflow instance exists
-	if _, err := smEngine.GetInstance(instanceId); err != nil {
+	if _, err := smEngine.GetInstanceSnapshot(instanceId); err != nil {
 		if _, err := smEngine.CreateWorkflow(h.Type, instanceId, workflowData); err != nil {
 			h.logger.Error(fmt.Sprintf("Failed to create workflow instance for sub-action: %v", err))
 			w.WriteHeader(http.StatusInternalServerError)
@@ -544,7 +552,7 @@ func (h *RESTAPIHandler) handleSubAction(resourceId, subAction string, w http.Re
 
 	// Read back the updated state
 	var currentState string
-	if instance, err := smEngine.GetInstance(instanceId); err == nil && instance != nil {
+	if instance, err := smEngine.GetInstanceSnapshot(instanceId); err == nil && instance != nil {
 		currentState = instance.CurrentState
 	}
 

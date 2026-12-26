@@ -406,7 +406,10 @@ func (h *StateMachineWorkflowHandler) ConfigureWorkflow(app modular.Application,
 					}()
 					// Small startup delay to let all modules finish initializing
 					time.Sleep(2 * time.Second)
-					recovered := smEngine.RecoverProcessingInstances(context.Background(), processingStates)
+					recovered, recoveryErr := smEngine.RecoverProcessingInstancesWithError(context.Background(), processingStates)
+					if recoveryErr != nil {
+						fmt.Printf("Warning: state machine recovery failed: %v\n", recoveryErr)
+					}
 					if recovered > 0 {
 						fmt.Printf("Recovered %d stuck workflow instances\n", recovered)
 					}
@@ -430,7 +433,7 @@ func (h *StateMachineWorkflowHandler) createCompositeTransitionHandler(
 		// Extract the state machine engine from context if available
 		if engine, ok := ctx.Value("stateMachineEngine").(*module.StateMachineEngine); ok {
 			// First try to get the instance directly from the engine in context
-			instance, err := engine.GetInstance(event.WorkflowID)
+			instance, err := engine.GetInstanceSnapshot(event.WorkflowID)
 			if err == nil && instance != nil {
 				workflowType = instance.WorkflowType
 			}
@@ -441,7 +444,7 @@ func (h *StateMachineWorkflowHandler) createCompositeTransitionHandler(
 		if workflowType == "" {
 			for _, svc := range app.SvcRegistry() {
 				if engine, ok := svc.(*module.StateMachineEngine); ok {
-					instance, err := engine.GetInstance(event.WorkflowID)
+					instance, err := engine.GetInstanceSnapshot(event.WorkflowID)
 					if err == nil && instance != nil {
 						workflowType = instance.WorkflowType
 						break
@@ -752,7 +755,7 @@ func (h *StateMachineWorkflowHandler) ExecuteWorkflow(ctx context.Context, workf
 	}
 
 	// Get the updated instance state
-	instance, err := engine.GetInstance(instanceID)
+	instance, err := engine.GetInstanceSnapshot(instanceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workflow instance '%s' after transition: %w", instanceID, err)
 	}
