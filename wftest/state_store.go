@@ -108,8 +108,14 @@ func (s *StateStore) Assert(store string, expected map[string]any) error {
 		if !ok {
 			return fmt.Errorf("state[%s][%s]: key not found", store, key)
 		}
-		wantJSON, _ := json.Marshal(want)
-		gotJSON, _ := json.Marshal(got)
+		wantJSON, err := json.Marshal(want)
+		if err != nil {
+			return fmt.Errorf("state[%s][%s]: cannot marshal expected value: %w", store, key, err)
+		}
+		gotJSON, err := json.Marshal(got)
+		if err != nil {
+			return fmt.Errorf("state[%s][%s]: cannot marshal actual value: %w", store, key, err)
+		}
 		if !bytes.Equal(wantJSON, gotJSON) {
 			return fmt.Errorf("state[%s][%s]: want %s, got %s", store, key, wantJSON, gotJSON)
 		}
