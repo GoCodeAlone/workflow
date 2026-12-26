@@ -149,7 +149,7 @@ jobs:
       with:
         go-version: '1.27.4'
         cache: false
-    - name: Require real PostgreSQL session and IaC race tests
+    - name: Require real PostgreSQL session, migration custody and IaC race tests
       run: ./scripts/test-postgres-race.sh 16
 
   go-tests:
