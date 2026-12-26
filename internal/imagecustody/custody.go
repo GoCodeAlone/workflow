@@ -102,7 +102,7 @@ func safeName(s string) bool {
 		}
 	}
 	for _, c := range s {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("._-/", c)) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && !strings.ContainsRune("._-/", c) {
 			return false
 		}
 	}
@@ -151,14 +151,14 @@ func VerifyBundle(r io.ReaderAt, e Expected, l Limits) (Receipt, error) {
 	if err != nil || n64 != e.ArtifactSize || "sha256:"+hex.EncodeToString(h.Sum(nil)) != e.ArtifactDigest {
 		return rec, errors.New("artifact digest mismatch")
 	}
-	if err = precheckZIP(r, e.ArtifactSize); err != nil {
+	if err := precheckZIP(r, e.ArtifactSize); err != nil {
 		return rec, err
 	}
 	z, err := zip.NewReader(r, e.ArtifactSize)
 	if err != nil {
 		return rec, errors.New("invalid artifact ZIP")
 	}
-	if err = validateZIPLayout(r, e.ArtifactSize, z); err != nil {
+	if err := validateZIPLayout(r, e.ArtifactSize, z); err != nil {
 		return rec, err
 	}
 	files := map[string]*zip.File{}
@@ -186,7 +186,7 @@ func VerifyBundle(r io.ReaderAt, e Expected, l Limits) (Receipt, error) {
 	if rec.Version != 1 || rec.CaptureID != e.CaptureID || rec.Source != e.Source || !reflect.DeepEqual(rec.App.Witness, e.App) || !reflect.DeepEqual(rec.Migrate.Witness, e.Migrate) {
 		return Receipt{}, errors.New("capture identity mismatch")
 	}
-	for _, target := range []Target{rec.App, rec.Migrate} {
+	for _, target := range []*Target{&rec.App, &rec.Migrate} {
 		if target.Name != target.Witness.Role+".tar" || target.ArchiveSize <= 0 || target.ArchiveSize > l.ArchiveBytes || !validDigest(target.ArchiveDigest) {
 			return Receipt{}, errors.New("invalid archive claim")
 		}
@@ -198,7 +198,7 @@ func VerifyBundle(r io.ReaderAt, e Expected, l Limits) (Receipt, error) {
 		if err != nil {
 			return Receipt{}, errors.New("archive open failed")
 		}
-		err = verifyTAR(body, target, l)
+		err = verifyTAR(body, *target, l)
 		closeErr := body.Close()
 		if err != nil {
 			return Receipt{}, err
@@ -218,7 +218,7 @@ type exactZIPEntry struct {
 	raw         *io.LimitedReader
 	buf         *bufio.Reader
 	decoded     io.ReadCloser
-	remaining   uint64
+	remaining   int64
 	expectedCRC uint32
 	crc         uint32
 	done        bool
@@ -246,7 +246,7 @@ func openExactZIPEntry(f *zip.File) (io.ReadCloser, error) {
 	default:
 		return nil, errors.New("unsupported ZIP compression")
 	}
-	return &exactZIPEntry{raw: limited, buf: buffered, decoded: decoded, remaining: f.UncompressedSize64, expectedCRC: f.CRC32}, nil
+	return &exactZIPEntry{raw: limited, buf: buffered, decoded: decoded, remaining: int64(f.UncompressedSize64), expectedCRC: f.CRC32}, nil
 }
 func (r *exactZIPEntry) Read(p []byte) (int, error) {
 	if r.done {
@@ -255,14 +255,14 @@ func (r *exactZIPEntry) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	if uint64(len(p)) > r.remaining+1 {
+	if int64(len(p)) > r.remaining+1 {
 		p = p[:r.remaining+1]
 	}
 	n, err := r.decoded.Read(p)
-	if uint64(n) > r.remaining {
+	if n < 0 || n > len(p) || int64(n) > r.remaining {
 		return 0, errors.New("ZIP expanded size exceeded")
 	}
-	r.remaining -= uint64(n)
+	r.remaining -= int64(n)
 	r.crc = crc32.Update(r.crc, crc32.IEEETable, p[:n])
 	if err == io.EOF {
 		if r.remaining != 0 || r.crc != r.expectedCRC || r.raw.N != 0 || r.buf.Buffered() != 0 {
@@ -281,7 +281,7 @@ func (r *exactZIPEntry) Close() error {
 }
 
 func readZIPMetadata(f *zip.File, max int64) ([]byte, error) {
-	if f.UncompressedSize64 > uint64(max) {
+	if max <= 0 || max > 16<<20 || f.UncompressedSize64 > uint64(max) {
 		return nil, errors.New("metadata limit")
 	}
 	r, err := openExactZIPEntry(f)
@@ -315,6 +315,9 @@ func precheckZIP(r io.ReaderAt, size int64) error {
 // Canonical ZIP subset: no prefix/suffix, ZIP64, comment, alias/extra fields,
 // hidden local entry or gap. Local records must exactly exhaust pre-central data.
 func validateZIPLayout(r io.ReaderAt, size int64, z *zip.Reader) error {
+	if size < 22 || size > 1<<32-1 {
+		return errors.New("ZIP layout size unsupported")
+	}
 	read := func(off int64, n int) ([]byte, error) {
 		if off < 0 || int64(n) > size-off {
 			return nil, io.ErrUnexpectedEOF
@@ -336,7 +339,7 @@ func validateZIPLayout(r io.ReaderAt, size int64, z *zip.Reader) error {
 	var off int64
 	cpos := central
 	for _, f := range z.File {
-		if !safeName(f.Name) || len(f.Extra) != 0 || f.Comment != "" || f.Flags & ^uint16(0x808) != 0 || f.Method != zip.Store && f.Method != zip.Deflate || f.CompressedSize64 > uint64(size) || f.UncompressedSize64 > 1<<32-1 {
+		if !safeName(f.Name) || len(f.Extra) != 0 || f.Comment != "" || f.Flags & ^uint16(0x808) != 0 || f.Method != zip.Store && f.Method != zip.Deflate || f.CompressedSize64 > 1<<32-1 || f.CompressedSize64 > uint64(size) || f.UncompressedSize64 > 1<<32-1 {
 			return errors.New("unsupported ZIP entry")
 		}
 		c, err := read(cpos, 46)
@@ -420,7 +423,7 @@ func decodeJSON(b []byte, out any, strict bool) error {
 					}
 				}
 				seen[strings.ToLower(s)] = true
-				if err = parse(depth + 1); err != nil {
+				if err := parse(depth + 1); err != nil {
 					return err
 				}
 			}
@@ -430,7 +433,7 @@ func decodeJSON(b []byte, out any, strict bool) error {
 			}
 		case json.Delim('['):
 			for d.More() {
-				if err = parse(depth + 1); err != nil {
+				if err := parse(depth + 1); err != nil {
 					return err
 				}
 			}

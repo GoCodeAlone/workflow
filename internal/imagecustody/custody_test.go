@@ -365,7 +365,6 @@ func rawEntryBundle(t *testing.T, name string, mode string) (Expected, []byte) {
 			}
 		}
 		hdr.CompressedSize64 = uint64(len(compressed))
-		hdr.CompressedSize = uint32(len(compressed))
 		dest, err := w.CreateRaw(&hdr)
 		if err != nil {
 			t.Fatal(err)
@@ -435,6 +434,25 @@ func TestStoredZIPEntryControl(t *testing.T) {
 			e, b = rawEntryBundle(t, name, "stored-crc-zero")
 			if _, err := VerifyBundle(bytes.NewReader(b), e, defaultLimits()); err == nil {
 				t.Fatal("accepted stored entry with false zero CRC")
+			}
+		})
+	}
+}
+
+// A malformed decoder count must not underflow the size counter or panic
+// when sliced. The real Store/Deflate decoders are expected to honor io.Reader.
+type invalidCountDecoder struct{ count int }
+
+func (d invalidCountDecoder) Read([]byte) (int, error) { return d.count, nil }
+func (d invalidCountDecoder) Close() error             { return nil }
+
+func TestExactZIPEntryRejectsInvalidDecoderCount(t *testing.T) {
+	for _, n := range []int{-1, 9} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			r := &exactZIPEntry{decoded: invalidCountDecoder{count: n}, remaining: 64}
+			got, err := r.Read(make([]byte, 8))
+			if got != 0 || err == nil || r.remaining != 64 {
+				t.Fatalf("got %d, %v, remaining %d", got, err, r.remaining)
 			}
 		})
 	}
