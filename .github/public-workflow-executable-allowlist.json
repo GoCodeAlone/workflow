@@ -102,5 +102,21 @@
     "sha256": "41e2461f85f58899cb25ab208161484a602dfccaba4d61c4829b3e5b84e00602",
     "state": "staged",
     "rationale": "Exact wrapper transitively pins standalone Go canary source."
+  },
+  {
+    "path": "scripts/benchmark-pair.py",
+    "workflowPath": ".github/workflows/benchmark.yml",
+    "contextSHA256": "696ecdd648d6dafeae177afcfc727d0aa3545dbfec16460b665fbc7de6bb8a81",
+    "sha256": "abc1fac36b0b4269f39f8bfe40f4f1a34e0ef4d02e184cf13b62759bc3939cbc",
+    "state": "staged",
+    "rationale": "Exact reviewed balanced benchmark collector executable; six samples per side, retained immutable provenance and complete receipts."
+  },
+  {
+    "path": "scripts/test-benchmark-pair.py",
+    "workflowPath": ".github/workflows/benchmark.yml",
+    "contextSHA256": "696ecdd648d6dafeae177afcfc727d0aa3545dbfec16460b665fbc7de6bb8a81",
+    "sha256": "5cc11d1bb6ae726a8bb8bcd8fdd0ba0fb39063783d22966c27b301db56f371d1",
+    "state": "staged",
+    "rationale": "Exact reviewed synthetic benchmark contract fixture; no native workload, no provider credentials."
   }
 ]
