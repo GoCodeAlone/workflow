@@ -1,6 +1,8 @@
 package webhook
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -28,22 +30,25 @@ func NewDeadLetterStore() *DeadLetterStore {
 	}
 }
 
-// Add puts a delivery into the dead letter store.
+// Add stores a detached delivery snapshot.
 func (s *DeadLetterStore) Add(d *Delivery) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.entries[d.ID] = d
+	s.entries[d.ID] = cloneDelivery(d)
 }
 
-// Get retrieves a delivery by ID.
+// Get retrieves a detached delivery snapshot by ID.
 func (s *DeadLetterStore) Get(id string) (*Delivery, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	d, ok := s.entries[id]
-	return d, ok
+	if !ok {
+		return nil, false
+	}
+	return cloneDelivery(d), true
 }
 
-// Remove removes and returns a delivery from the store.
+// Remove atomically transfers ownership of a delivery out of the store.
 func (s *DeadLetterStore) Remove(id string) (*Delivery, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -54,13 +59,13 @@ func (s *DeadLetterStore) Remove(id string) (*Delivery, bool) {
 	return d, ok
 }
 
-// List returns all dead letter entries sorted by creation time (newest first).
+// List returns detached dead letter snapshots sorted by creation time (newest first).
 func (s *DeadLetterStore) List() []*Delivery {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := make([]*Delivery, 0, len(s.entries))
 	for _, d := range s.entries {
-		result = append(result, d)
+		result = append(result, cloneDelivery(d))
 	}
 	sort.Slice(result, func(i, j int) bool {
 		return result[i].CreatedAt.After(result[j].CreatedAt)
@@ -108,4 +113,21 @@ func (s *DeadLetterStore) Stats() DeadLetterStats {
 	}
 
 	return stats
+}
+
+// Delivery contains concrete mutable collections and time pointers. Clone all
+// of them so neither the producer nor a reader can change retained custody.
+func cloneDelivery(d *Delivery) *Delivery {
+	copy := *d
+	copy.Payload = slices.Clone(d.Payload)
+	copy.Headers = maps.Clone(d.Headers)
+	if d.LastAttempt != nil {
+		attempt := *d.LastAttempt
+		copy.LastAttempt = &attempt
+	}
+	if d.DeliveredAt != nil {
+		delivered := *d.DeliveredAt
+		copy.DeliveredAt = &delivered
+	}
+	return &copy
 }

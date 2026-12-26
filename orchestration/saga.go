@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"reflect"
+	"slices"
 	"sync"
 	"time"
 )
@@ -36,9 +38,16 @@ type SagaState struct {
 	StartedAt        time.Time         `json:"started_at"`
 	CompletedAt      *time.Time        `json:"completed_at,omitempty"`
 
-	// compensations stores the compensation config registered for each step,
-	// keyed by step name. Not exported; used internally by the Coordinator.
-	compensations map[string]*CompensationStep
+	// Keep ordered owned registrations while the saga runs. Build the
+	// lookup only when compensation is triggered; successful sagas never
+	// need a compensation lookup. Both fields are coordinator-private.
+	compensationRegistrations []sagaCompensationRegistration
+	compensations             map[string]*CompensationStep
+}
+
+type sagaCompensationRegistration struct {
+	completedStepName string
+	compensation      CompensationStep
 }
 
 // SagaStatus represents the current status of a saga.
@@ -98,10 +107,23 @@ func NewCoordinator(logger *slog.Logger) *Coordinator {
 	}
 }
 
-// StartSaga begins tracking a new saga execution.
+// StartSaga begins tracking a new saga execution. Reusing an ID returns a
+// detached snapshot of the existing execution; it never resets that execution.
 func (c *Coordinator) StartSaga(id, pipelineName string, config SagaConfig) *SagaState {
+	state := c.startSagaSnapshot(id, pipelineName, config)
+	return &state
+}
+
+// Return the detached value by value so callers need not pay for a heap
+// allocation when they do not retain the returned snapshot. The actual
+// snapshot is still made while the coordinator owns the authoritative lock.
+func (c *Coordinator) startSagaSnapshot(id, pipelineName string, config SagaConfig) SagaState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if existing, ok := c.sagas[id]; ok {
+		return snapshotSagaValue(existing)
+	}
 
 	state := &SagaState{
 		ID:             id,
@@ -110,12 +132,11 @@ func (c *Coordinator) StartSaga(id, pipelineName string, config SagaConfig) *Sag
 		Config:         config,
 		CompletedSteps: make([]CompletedStep, 0),
 		StartedAt:      time.Now(),
-		compensations:  make(map[string]*CompensationStep),
 	}
 
 	c.sagas[id] = state
 	c.logger.Info("Saga started", "saga_id", id, "pipeline", pipelineName)
-	return state
+	return snapshotSagaValue(state)
 }
 
 // RecordStepCompleted records a step completion with its output and optional
@@ -133,10 +154,23 @@ func (c *Coordinator) RecordStepCompleted(sagaID string, step CompletedStep, com
 		return fmt.Errorf("saga %q is not running (status: %s)", sagaID, state.Status)
 	}
 
+	if step.Name == "" {
+		return fmt.Errorf("saga %q step name is required", sagaID)
+	}
+	for _, completed := range state.CompletedSteps {
+		if completed.Name == step.Name {
+			return fmt.Errorf("saga %q step %q already completed", sagaID, step.Name)
+		}
+	}
+	step.Output = cloneSagaMap(step.Output)
 	state.CompletedSteps = append(state.CompletedSteps, step)
 
 	if compensation != nil {
-		state.compensations[step.Name] = compensation
+		owned := *compensation
+		owned.Config = cloneSagaMap(owned.Config)
+		state.compensationRegistrations = append(state.compensationRegistrations, sagaCompensationRegistration{
+			completedStepName: step.Name, compensation: owned,
+		})
 	}
 
 	c.logger.Info("Saga step completed",
@@ -188,6 +222,14 @@ func (c *Coordinator) TriggerCompensation(ctx context.Context, sagaID string, fa
 		return nil, fmt.Errorf("saga %q is not running (status: %s)", sagaID, state.Status)
 	}
 
+	if len(state.compensationRegistrations) > 0 {
+		state.compensations = make(map[string]*CompensationStep, len(state.compensationRegistrations))
+		for i := range state.compensationRegistrations {
+			registration := &state.compensationRegistrations[i]
+			state.compensations[registration.completedStepName] = &registration.compensation
+		}
+	}
+	state.compensationRegistrations = nil
 	state.Status = SagaCompensating
 	state.FailedStep = failedStep
 	if err != nil {
@@ -217,8 +259,8 @@ func (c *Coordinator) TriggerCompensation(ctx context.Context, sagaID string, fa
 		if hasComp {
 			entries = append(entries, stepEntry{
 				name:   cs.Name,
-				output: cs.Output,
-				comp:   *comp,
+				output: cloneSagaMap(cs.Output),
+				comp:   CompensationStep{StepName: comp.StepName, Type: comp.Type, Config: cloneSagaMap(comp.Config)},
 			})
 		}
 	}
@@ -258,14 +300,33 @@ func (c *Coordinator) RecordCompensation(sagaID string, stepName string, compErr
 		return fmt.Errorf("saga %q not found", sagaID)
 	}
 
+	if state.Status != SagaCompensating {
+		return fmt.Errorf("saga %q is not compensating (status: %s)", sagaID, state.Status)
+	}
+	if _, planned := state.compensations[stepName]; !planned {
+		return fmt.Errorf("saga %q step %q has no planned compensation", sagaID, stepName)
+	}
+	outcome := ""
+	if compErr != nil {
+		outcome = compErr.Error()
+		if outcome == "" {
+			outcome = "compensation failed"
+		}
+	}
+	for _, recorded := range state.CompensatedSteps {
+		if recorded.Name != stepName {
+			continue
+		}
+		if recorded.Error == outcome {
+			return nil // Exact outcome replay is not additional evidence.
+		}
+		return fmt.Errorf("saga %q step %q already has a different compensation outcome", sagaID, stepName)
+	}
 	cs := CompensatedStep{
 		Name:          stepName,
 		CompensatedAt: time.Now(),
+		Error:         outcome,
 	}
-	if compErr != nil {
-		cs.Error = compErr.Error()
-	}
-
 	state.CompensatedSteps = append(state.CompensatedSteps, cs)
 
 	c.logger.Info("Saga compensation step recorded",
@@ -287,17 +348,24 @@ func (c *Coordinator) FinishCompensation(sagaID string) error {
 		return fmt.Errorf("saga %q not found", sagaID)
 	}
 
+	if state.Status != SagaCompensating {
+		return fmt.Errorf("saga %q is not compensating (status: %s)", sagaID, state.Status)
+	}
+	seen := make(map[string]bool, len(state.CompensatedSteps))
+	hasError := false
+	for _, receipt := range state.CompensatedSteps {
+		if _, planned := state.compensations[receipt.Name]; !planned || seen[receipt.Name] {
+			return fmt.Errorf("saga %q has invalid compensation evidence for step %q", sagaID, receipt.Name)
+		}
+		seen[receipt.Name] = true
+		hasError = hasError || receipt.Error != ""
+	}
+	if len(seen) != len(state.compensations) {
+		return fmt.Errorf("saga %q has incomplete compensation evidence (%d of %d)", sagaID, len(seen), len(state.compensations))
+	}
+
 	now := time.Now()
 	state.CompletedAt = &now
-
-	// Check if any compensation step had an error.
-	hasError := false
-	for _, cs := range state.CompensatedSteps {
-		if cs.Error != "" {
-			hasError = true
-			break
-		}
-	}
 
 	if hasError {
 		state.Status = SagaFailed
@@ -310,7 +378,7 @@ func (c *Coordinator) FinishCompensation(sagaID string) error {
 	return nil
 }
 
-// GetState returns the current state of a saga.
+// GetState returns a detached snapshot of the current state of a saga.
 func (c *Coordinator) GetState(sagaID string) (*SagaState, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -320,17 +388,17 @@ func (c *Coordinator) GetState(sagaID string) (*SagaState, error) {
 		return nil, fmt.Errorf("saga %q not found", sagaID)
 	}
 
-	return state, nil
+	return snapshotSaga(state), nil
 }
 
-// ListSagas returns all active/recent sagas.
+// ListSagas returns detached snapshots of all active/recent sagas.
 func (c *Coordinator) ListSagas() []*SagaState {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	result := make([]*SagaState, 0, len(c.sagas))
 	for _, s := range c.sagas {
-		result = append(result, s)
+		result = append(result, snapshotSaga(s))
 	}
 	return result
 }
@@ -357,15 +425,139 @@ func (c *Coordinator) IsTimedOut(sagaID string) (bool, error) {
 func (c *Coordinator) TimeoutSaga(ctx context.Context, sagaID string) (*CompensationPlan, error) {
 	c.mu.RLock()
 	state, ok := c.sagas[sagaID]
-	c.mu.RUnlock()
-
 	if !ok {
+		c.mu.RUnlock()
 		return nil, fmt.Errorf("saga %q not found", sagaID)
 	}
+	timeout := state.Config.Timeout
+	c.mu.RUnlock()
 
-	if state.Status != SagaRunning {
-		return nil, fmt.Errorf("saga %q is not running (status: %s)", sagaID, state.Status)
+	// TriggerCompensation revalidates the running state under the write lock.
+	return c.TriggerCompensation(ctx, sagaID, "", fmt.Errorf("saga timed out after %s", timeout))
+}
+
+// Snapshot coordinator-owned lifecycle fields and conventional Workflow data
+// containers. Opaque custom Go values in configuration/output must be immutable
+// while shared with the coordinator; they are not lifecycle authority.
+func snapshotSaga(state *SagaState) *SagaState {
+	copy := snapshotSagaValue(state)
+	return &copy
+}
+
+func snapshotSagaValue(state *SagaState) SagaState {
+	copy := *state
+	copy.CompletedSteps = slices.Clone(state.CompletedSteps)
+	for i := range copy.CompletedSteps {
+		copy.CompletedSteps[i].Output = cloneSagaMap(copy.CompletedSteps[i].Output)
 	}
+	copy.CompensatedSteps = slices.Clone(state.CompensatedSteps)
+	if state.CompletedAt != nil {
+		completed := *state.CompletedAt
+		copy.CompletedAt = &completed
+	}
+	// The internal plan is not part of the public snapshot.
+	copy.compensations = nil
+	copy.compensationRegistrations = nil
+	return copy
+}
 
-	return c.TriggerCompensation(ctx, sagaID, "", fmt.Errorf("saga timed out after %s", state.Config.Timeout))
+// Track conventional collection identity to preserve cycles and Go types
+// without serializing values or recursing through opaque pointers/structs.
+// Map keys are retained (as Go map identity requires) and must be immutable.
+type sagaContainerKey struct {
+	typ     reflect.Type
+	pointer uintptr
+	length  int
+}
+
+func cloneSagaMap(data map[string]any) map[string]any {
+	if data == nil {
+		return nil
+	}
+	// Copy the ordinary map directly. Its scalar and opaque immutable leaf
+	// values already have detached value semantics, so only conventional
+	// mutable collections need reflection or cycle tracking. Seed the root
+	// in the memo before the first recursive copy, preserving cycles that
+	// point back into this map.
+	out := make(map[string]any, len(data))
+	var seen map[sagaContainerKey]reflect.Value
+	for key, value := range data {
+		if value != nil {
+			v := reflect.ValueOf(value)
+			switch v.Kind() {
+			case reflect.Map, reflect.Slice, reflect.Array:
+				if seen == nil {
+					seen = make(map[sagaContainerKey]reflect.Value)
+					root := reflect.ValueOf(data)
+					seen[sagaContainerKey{typ: root.Type(), pointer: root.Pointer()}] = reflect.ValueOf(out)
+				}
+				value = cloneSagaValue(v, seen).Interface()
+			}
+		}
+		out[key] = value
+	}
+	return out
+}
+
+func cloneSagaValue(v reflect.Value, seen map[sagaContainerKey]reflect.Value) reflect.Value {
+	switch v.Kind() {
+	case reflect.Interface:
+		if v.IsNil() {
+			return v
+		}
+		out := reflect.New(v.Type()).Elem()
+		out.Set(cloneSagaValue(v.Elem(), seen))
+		return out
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+		key := sagaContainerKey{typ: v.Type(), pointer: v.Pointer()}
+		if copy, ok := seen[key]; ok {
+			return copy
+		}
+		out := reflect.MakeMapWithSize(v.Type(), v.Len())
+		seen[key] = out
+		iter := v.MapRange()
+		for iter.Next() {
+			out.SetMapIndex(iter.Key(), cloneSagaValue(iter.Value(), seen))
+		}
+		return out
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+		if v.Len() == 0 {
+			return reflect.MakeSlice(v.Type(), 0, 0)
+		}
+		key := sagaContainerKey{typ: v.Type(), pointer: v.Pointer(), length: v.Len()}
+		if copy, ok := seen[key]; ok {
+			return copy
+		}
+		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		seen[key] = out
+		// Scalar slices (notably byte payloads and named json.RawMessage)
+		// can copy in bulk instead of walking each value reflectively.
+		switch v.Type().Elem().Kind() {
+		case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+			reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.String:
+			reflect.Copy(out, v)
+			return out
+		}
+		for i := 0; i < v.Len(); i++ {
+			out.Index(i).Set(cloneSagaValue(v.Index(i), seen))
+		}
+		return out
+	case reflect.Array:
+		out := reflect.New(v.Type()).Elem()
+		for i := 0; i < v.Len(); i++ {
+			out.Index(i).Set(cloneSagaValue(v.Index(i), seen))
+		}
+		return out
+	default:
+		// Intrinsic scalar values are already detached. Custom structs,
+		// pointers, channels and functions are opaque caller-owned values.
+		return v
+	}
 }

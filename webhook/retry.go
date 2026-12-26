@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -112,8 +114,8 @@ func (rm *RetryManager) Send(ctx context.Context, url string, payload []byte, he
 	delivery := &Delivery{
 		ID:         id,
 		URL:        url,
-		Payload:    payload,
-		Headers:    headers,
+		Payload:    slices.Clone(payload),
+		Headers:    maps.Clone(headers),
 		Status:     StatusPending,
 		MaxRetries: rm.config.MaxRetries,
 		CreatedAt:  time.Now(),
