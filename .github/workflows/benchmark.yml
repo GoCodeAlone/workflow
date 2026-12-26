@@ -57,6 +57,10 @@ jobs:
         node-version: '24'
         registry-url: 'https://npm.pkg.github.com'
 
+    - name: Require balanced benchmark collection synthetic contracts
+      timeout-minutes: 2
+      run: cd candidate && ./scripts/test-benchmark-pair.py
+
     - name: Bind immutable pair before UI builds
       timeout-minutes: 2
       env:
@@ -92,7 +96,7 @@ jobs:
       timeout-minutes: 10
       run: go install golang.org/x/perf/cmd/benchstat@v0.0.0-20260709024250-82a0b07e230d
 
-    - name: Measure immutable base and synthetic merge
+    - name: Measure immutable base and synthetic merge in balanced paired rounds
       timeout-minutes: 125
       env:
         PAIR_EVENT: ${{ github.event_name }}
