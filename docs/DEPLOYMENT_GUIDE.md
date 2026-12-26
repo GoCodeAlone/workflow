@@ -441,6 +441,27 @@ modules:
 export DATABASE_URL="postgres://user:password@host:5432/workflow?sslmode=require"
 ```
 
+Configured `database.workflow` now accepts exact nonnegative integer limits
+and `connMaxLifetime` duration strings through the same pool implementation
+used by Go callers. Invalid supplied values fail during initialization/startup,
+including configurations without a DSN. Zero retains the historic defaults
+(`maxOpenConns: 0` is unlimited); choose explicit production caps.
+
+The `pgx` driver supports an explicit `tls: {mode: verify-full, ca_file: ...}`
+overlay for PostgreSQL URLs; contradictory DSN values, malformed or duplicate
+TLS query parameters, and effective plaintext/Unix fallback endpoints fail
+closed. For the `postgres` (lib/pq) driver, registered PGX tokens or keyword
+DSNs, configure TLS directly in the DSN/registered config rather than passing
+a separate secure overlay. The legacy empty/`disable` TLS mode does not alter
+DSN TLS settings. This is a compatibility correction for configurations whose
+supplied TLS/limits were previously ignored or ambiguous.
+
+Go plugins can use [the shared SQL pool and outcome policy](../pkg/sqlpool/README.md)
+without importing Workflow's engine. Pool ownership is per process; budget
+separate plugin, event, listener and migration connections, replica count and
+rollout overlap in addition to the host module. An uncertain PostgreSQL COMMIT
+requires durable reconciliation, not automatic retry.
+
 ### Schema Management
 
 The engine auto-creates tables on startup. Migrations are idempotent and transactional. The system hierarchy (Company -> Org -> Project -> Workflow) is created automatically.
