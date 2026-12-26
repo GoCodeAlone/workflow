@@ -118,6 +118,14 @@ func (p *PersistenceStore) migrate() error {
 			completed INTEGER DEFAULT 0,
 			error_msg TEXT DEFAULT ''
 		)`,
+		`CREATE TABLE IF NOT EXISTS workflow_recovery_holds (
+			instance_id TEXT PRIMARY KEY,
+			workflow_type TEXT NOT NULL,
+			current_state TEXT NOT NULL,
+			previous_state TEXT NOT NULL,
+			state_updated TEXT NOT NULL,
+			status TEXT NOT NULL CHECK(status IN ('pending','completed'))
+		)`,
 		`CREATE TABLE IF NOT EXISTS resources (
 			resource_type TEXT NOT NULL,
 			id TEXT NOT NULL,
@@ -172,30 +180,53 @@ func (p *PersistenceStore) SetEncryptor(enc *FieldEncryptor) {
 	p.encryptor = enc
 }
 
-// SaveWorkflowInstance upserts a workflow instance. PII fields within instance
-// data are encrypted before writing to SQLite when ENCRYPTION_KEY is set.
-func (p *PersistenceStore) SaveWorkflowInstance(instance *WorkflowInstance) error {
+// workflowInstanceValues encodes instance fields consistently. PII fields
+// are encrypted before writing to SQLite when ENCRYPTION_KEY is set.
+func (p *PersistenceStore) workflowInstanceValues(instance *WorkflowInstance) ([]any, error) {
 	dataToStore := instance.Data
 	if p.encryptor != nil && p.encryptor.Enabled() && dataToStore != nil {
 		encrypted, err := p.encryptor.EncryptPIIFields(dataToStore)
 		if err != nil {
-			return fmt.Errorf("failed to encrypt instance PII: %w", err)
+			return nil, fmt.Errorf("failed to encrypt instance PII: %w", err)
 		}
 		dataToStore = encrypted
 	}
-
 	dataJSON, err := json.Marshal(dataToStore)
 	if err != nil {
-		return fmt.Errorf("failed to marshal instance data: %w", err)
+		return nil, fmt.Errorf("failed to marshal instance data: %w", err)
 	}
-
 	completed := 0
 	if instance.Completed {
 		completed = 1
 	}
+	return []any{instance.ID, instance.WorkflowType, instance.CurrentState, instance.PreviousState, string(dataJSON),
+		instance.StartTime.Format(time.RFC3339Nano), instance.LastUpdated.Format(time.RFC3339Nano), completed, instance.Error}, nil
+}
 
-	_, err = p.db.Exec(`INSERT INTO workflow_instances (id, workflow_type, current_state, previous_state, data, start_time, last_updated, completed, error_msg)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+func requireInstanceWrite(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return fmt.Errorf("workflow instance write refused: source identity or recovery ownership changed")
+	}
+	return nil
+}
+
+// SaveWorkflowInstance retains upsert compatibility for existing callers, but
+// a pending recovery hold forbids ordinary writes until explicitly reconciled.
+func (p *PersistenceStore) SaveWorkflowInstance(instance *WorkflowInstance) error {
+	values, err := p.workflowInstanceValues(instance)
+	if err != nil {
+		return err
+	}
+	result, err := p.db.Exec(`INSERT INTO workflow_instances (id, workflow_type, current_state, previous_state, data, start_time, last_updated, completed, error_msg)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE NOT EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND status='pending')
 		ON CONFLICT(id) DO UPDATE SET
 			workflow_type = excluded.workflow_type,
 			current_state = excluded.current_state,
@@ -203,18 +234,128 @@ func (p *PersistenceStore) SaveWorkflowInstance(instance *WorkflowInstance) erro
 			data = excluded.data,
 			last_updated = excluded.last_updated,
 			completed = excluded.completed,
-			error_msg = excluded.error_msg`,
-		instance.ID,
-		instance.WorkflowType,
-		instance.CurrentState,
-		instance.PreviousState,
-		string(dataJSON),
-		instance.StartTime.Format(time.RFC3339Nano),
-		instance.LastUpdated.Format(time.RFC3339Nano),
-		completed,
-		instance.Error,
-	)
-	return err
+			error_msg = excluded.error_msg`, append(values, instance.ID)...)
+	return requireInstanceWrite(result, err)
+}
+
+// CreateWorkflowInstance inserts a new durable identity without rewriting an
+// existing row merely because an engine has not loaded it.
+func (p *PersistenceStore) CreateWorkflowInstance(instance *WorkflowInstance) error {
+	values, err := p.workflowInstanceValues(instance)
+	if err != nil {
+		return err
+	}
+	result, err := p.db.Exec(`INSERT INTO workflow_instances (id, workflow_type, current_state, previous_state, data, start_time, last_updated, completed, error_msg)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE NOT EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND status='pending')`, append(values, instance.ID)...)
+	return requireInstanceWrite(result, err)
+}
+
+// BeginWorkflowRecovery claims this exact persisted processing revision before
+// invoking an explicitly configured recovery hook. The canonical instance is
+// not reset. A completed replay of this revision is a no-op, and unknown
+// pending outcomes require reconciliation rather than automatic repeat.
+func (p *PersistenceStore) BeginWorkflowRecovery(ctx context.Context, source *WorkflowInstance) (bool, error) {
+	updated := source.LastUpdated.Format(time.RFC3339Nano)
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `INSERT INTO workflow_recovery_holds (instance_id,workflow_type,current_state,previous_state,state_updated,status)
+		SELECT id,workflow_type,current_state,previous_state,last_updated,'pending'
+		FROM workflow_instances WHERE id=? AND workflow_type=? AND current_state=? AND previous_state=? AND last_updated=? AND completed=0
+		ON CONFLICT(instance_id) DO UPDATE SET workflow_type=excluded.workflow_type,current_state=excluded.current_state,
+		previous_state=excluded.previous_state,state_updated=excluded.state_updated,status='pending'
+		WHERE workflow_recovery_holds.status='completed' AND workflow_recovery_holds.state_updated<>excluded.state_updated`,
+		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if count == 0 {
+		var status string
+		err = tx.QueryRowContext(ctx, `SELECT status FROM workflow_recovery_holds
+			WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=?`,
+			source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated).Scan(&status)
+		if err == nil && status == "completed" {
+			return false, nil
+		}
+		return false, fmt.Errorf("workflow recovery refused: pending or changed durable source")
+	}
+	if count != 1 {
+		return false, fmt.Errorf("unexpected workflow recovery claim count")
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// BeginWorkflowContinuation claims the outgoing auto-transform of an exact
+// completed recovery revision. Both immediate and restarted continuation use
+// this fence; an unknown outgoing effect stays pending instead of re-firing.
+func (p *PersistenceStore) BeginWorkflowContinuation(ctx context.Context, source *WorkflowInstance) error {
+	updated := source.LastUpdated.Format(time.RFC3339Nano)
+	result, err := p.db.ExecContext(ctx, `UPDATE workflow_recovery_holds SET status='pending'
+		WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=? AND status='completed'
+		AND EXISTS (SELECT 1 FROM workflow_instances WHERE id=? AND workflow_type=? AND current_state=? AND previous_state=? AND last_updated=? AND completed=0)`,
+		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated,
+		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated)
+	return requireInstanceWrite(result, err)
+}
+
+// FinishWorkflowRecovery commits the new instance revision and receipt for
+// this claim atomically. The completed marker remains to prevent replay after
+// a lost acknowledgement of this exact completion.
+func (p *PersistenceStore) FinishWorkflowRecovery(ctx context.Context, source, next *WorkflowInstance) error {
+	values, err := p.workflowInstanceValues(next)
+	if err != nil {
+		return err
+	}
+	updated := source.LastUpdated.Format(time.RFC3339Nano)
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE workflow_instances SET current_state=?,previous_state=?,data=?,last_updated=?,completed=?,error_msg=?
+		WHERE id=? AND workflow_type=? AND current_state=? AND previous_state=? AND last_updated=?
+		AND EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=? AND status='pending')`,
+		values[2], values[3], values[4], values[6], values[7], values[8],
+		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated,
+		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated)
+	if err := requireInstanceWrite(result, err); err != nil {
+		return err
+	}
+	result, err = tx.ExecContext(ctx, `UPDATE workflow_recovery_holds SET current_state=?,previous_state=?,state_updated=?,status='completed'
+		WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=? AND status='pending'`,
+		next.CurrentState, next.PreviousState, next.LastUpdated.Format(time.RFC3339Nano),
+		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated)
+	if err := requireInstanceWrite(result, err); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (p *PersistenceStore) LoadPendingWorkflowRecoveryIDs() ([]string, error) {
+	rows, err := p.db.Query(`SELECT instance_id FROM workflow_recovery_holds WHERE status='pending'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // LoadWorkflowInstances loads all instances for a given workflow type.

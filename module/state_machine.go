@@ -2,10 +2,12 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/GoCodeAlone/modular"
@@ -91,6 +93,12 @@ type StateMachineEngine struct {
 	instances         map[string]*WorkflowInstance
 	instancesByType   map[string][]string // workflowType -> []instanceID
 	transitionHandler TransitionHandler
+	transitioning     map[string]bool // in-process reservation; guarded by mutex
+	uncertain         map[string]bool // persistence outcome requires readback/restart
+	unresolvedCount   atomic.Int64
+	stopping          atomic.Bool
+	lifecycleMu       sync.Mutex // admission and waitgroup ownership, independent of database writer
+	shutdownDone      chan struct{}
 	mutex             sync.RWMutex
 	persistence       *PersistenceStore // optional write-through backend
 	wg                sync.WaitGroup    // tracks in-flight goroutines
@@ -119,6 +127,8 @@ func NewStateMachineEngineWithNamespace(name string, namespace ModuleNamespacePr
 		definitions:     make(map[string]*StateMachineDefinition),
 		instances:       make(map[string]*WorkflowInstance),
 		instancesByType: make(map[string][]string),
+		transitioning:   make(map[string]bool),
+		uncertain:       make(map[string]bool),
 		maxInstances:    1000,
 		instanceTTL:     24 * time.Hour,
 	}
@@ -141,73 +151,117 @@ func (e *StateMachineEngine) Init(app modular.Application) error {
 
 // Start starts the state machine engine
 func (e *StateMachineEngine) Start(ctx context.Context) error {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+	if e.stopping.Load() {
+		select {
+		case <-e.shutdownDone:
+		default:
+			return fmt.Errorf("state machine shutdown is still in progress")
+		}
+		if e.unresolvedCount.Load() > 0 {
+			return fmt.Errorf("state machine has unresolved persistence outcomes; reconcile from durable state before restarting")
+		}
+		e.stopping.Store(false)
+		e.shutdownDone = nil
+	}
 	return nil
 }
 
-// Stop stops the state machine engine. It waits for in-flight goroutines to
-// finish (or context to expire) and flushes all instances to persistence.
+// Stop refuses new writers, drains accepted work, and never flushes stale
+// in-memory snapshots over the durable store. Canonical writers write through
+// before publishing state; an uncertain persistence result requires readback.
 func (e *StateMachineEngine) Stop(ctx context.Context) error {
-	// Wait for in-flight goroutines or context timeout
-	done := make(chan struct{})
-	go func() {
-		e.wg.Wait()
-		close(done)
-	}()
+	e.lifecycleMu.Lock()
+	if !e.stopping.Load() {
+		e.stopping.Store(true)
+		e.shutdownDone = make(chan struct{})
+		done := e.shutdownDone
+		go func() {
+			e.wg.Wait()
+			close(done)
+		}()
+	}
+	done := e.shutdownDone
+	e.lifecycleMu.Unlock()
 
 	select {
 	case <-done:
-		// All goroutines finished
 	case <-ctx.Done():
-		// Timeout — proceed with flush anyway
+		return fmt.Errorf("state machine shutdown did not drain: %w", ctx.Err())
 	}
-
-	// Flush all instances to persistence
-	if e.persistence != nil {
-		e.mutex.RLock()
-		instances := make([]*WorkflowInstance, 0, len(e.instances))
-		for _, inst := range e.instances {
-			instances = append(instances, inst)
-		}
-		e.mutex.RUnlock()
-
-		for _, inst := range instances {
-			_ = e.persistence.SaveWorkflowInstance(inst)
-		}
+	if unresolved := e.unresolvedCount.Load(); unresolved > 0 {
+		return fmt.Errorf("state machine shutdown has %d unresolved persistence outcomes; no shutdown flush attempted", unresolved)
 	}
-
 	return nil
 }
 
 // SetPersistence sets the optional write-through persistence backend.
 func (e *StateMachineEngine) SetPersistence(ps *PersistenceStore) {
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
 	e.persistence = ps
 }
 
 // TrackGoroutine spawns a goroutine tracked by the engine's WaitGroup so
 // that Stop() can drain in-flight work before shutdown.
+func (e *StateMachineEngine) holdUncertainLocked(id string) {
+	if !e.uncertain[id] {
+		e.uncertain[id] = true
+		e.unresolvedCount.Add(1)
+	}
+}
+
+func (e *StateMachineEngine) clearUncertainLocked(id string) {
+	if e.uncertain[id] {
+		delete(e.uncertain, id)
+		e.unresolvedCount.Add(-1)
+	}
+}
+
+func (e *StateMachineEngine) beginWork() error {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+	if e.stopping.Load() {
+		return fmt.Errorf("state machine is stopping")
+	}
+	e.wg.Add(1)
+	return nil
+}
+
 func (e *StateMachineEngine) TrackGoroutine(fn func()) {
-	e.wg.Go(func() {
-		fn()
-	})
+	if err := e.beginWork(); err != nil {
+		log.Printf("state machine %s: %v; refusing new asynchronous work", e.name, err)
+		return
+	}
+	go func() { defer e.wg.Done(); fn() }()
 }
 
 // SetMaxInstances sets the maximum number of concurrent workflow instances.
 func (e *StateMachineEngine) SetMaxInstances(n int) {
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
 	e.maxInstances = n
 }
 
 // SetInstanceTTL sets the TTL for idle workflow instances.
 func (e *StateMachineEngine) SetInstanceTTL(d time.Duration) {
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
 	e.instanceTTL = d
 }
 
 // MaxInstances returns the configured maximum number of concurrent instances.
 func (e *StateMachineEngine) MaxInstances() int {
+	e.mutex.RLock()
+	defer e.mutex.RUnlock()
 	return e.maxInstances
 }
 
 // InstanceTTL returns the configured TTL for idle instances.
 func (e *StateMachineEngine) InstanceTTL() time.Duration {
+	e.mutex.RLock()
+	defer e.mutex.RUnlock()
 	return e.instanceTTL
 }
 
@@ -215,12 +269,28 @@ func (e *StateMachineEngine) InstanceTTL() time.Duration {
 // registered definition types and populates the in-memory maps. Instances that
 // already exist in memory are skipped.
 func (e *StateMachineEngine) LoadAllPersistedInstances() error {
+	if err := e.beginWork(); err != nil {
+		return err
+	}
+	defer e.wg.Done()
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
+	if e.stopping.Load() {
+		return fmt.Errorf("state machine is stopping")
+	}
+	if len(e.uncertain) > 0 {
+		return fmt.Errorf("state machine has unresolved persistence outcomes; fresh reconciliation required")
+	}
 	if e.persistence == nil {
 		return nil
 	}
-
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
+	holds, err := e.persistence.LoadPendingWorkflowRecoveryIDs()
+	if err != nil {
+		return fmt.Errorf("load pending recovery holds: %w", err)
+	}
+	for _, id := range holds {
+		e.holdUncertainLocked(id)
+	}
 
 	for defName, def := range e.definitions {
 		instances, err := e.persistence.LoadWorkflowInstances(defName)
@@ -275,92 +345,115 @@ func (e *StateMachineEngine) GetOrphanedInstances() []*WorkflowInstance {
 
 // RecoverProcessingInstances finds instances stuck in intermediate processing
 // states and re-triggers their transitions so processing can resume after a
-// restart. It resets each stuck instance back to PreviousState and re-fires
-// the transition that originally moved it into the processing state.
+// restart. It re-fires the configured preceding edge while retaining the
+// canonical processing state and uses a durable recovery receipt when configured.
 func (e *StateMachineEngine) RecoverProcessingInstances(ctx context.Context, processingStates []string) int {
-	if len(processingStates) == 0 {
-		return 0
+	count, err := e.RecoverProcessingInstancesWithError(ctx, processingStates)
+	if err != nil {
+		log.Printf("state machine recovery: %v", err)
 	}
+	return count
+}
 
+// RecoverProcessingInstancesWithError replays only unchanged, inactive
+// processing instances with an exact pending claim before invoking the hook.
+// The existing processing state remains authoritative until acknowledgement.
+// The caller already runs recovery outside normal startup request handling.
+func (e *StateMachineEngine) RecoverProcessingInstancesWithError(ctx context.Context, processingStates []string) (int, error) {
+	if err := e.beginWork(); err != nil {
+		return 0, err
+	}
+	defer e.wg.Done()
 	stateSet := make(map[string]bool, len(processingStates))
-	for _, s := range processingStates {
-		stateSet[s] = true
+	for _, state := range processingStates {
+		stateSet[state] = true
+	}
+	if len(stateSet) == 0 {
+		return 0, nil
 	}
 
-	e.mutex.RLock()
-	// Collect instances that need recovery
 	type recoveryItem struct {
-		instanceID     string
-		previousState  string
-		currentState   string
-		workflowType   string
-		transitionName string
-		data           map[string]any
+		instance          *WorkflowInstance
+		current, previous string
+		updated           time.Time
+		def               *StateMachineDefinition
 	}
-	var toRecover []recoveryItem
-
+	e.mutex.RLock()
+	var items []recoveryItem
 	for _, inst := range e.instances {
-		if inst.Completed || !stateSet[inst.CurrentState] || inst.PreviousState == "" {
-			continue
+		if !inst.Completed && stateSet[inst.CurrentState] && inst.PreviousState != "" && !e.transitioning[inst.ID] {
+			items = append(items, recoveryItem{inst, inst.CurrentState, inst.PreviousState, inst.LastUpdated, e.definitions[inst.WorkflowType]})
 		}
-
-		// Find the transition that goes from PreviousState to CurrentState
-		def, ok := e.definitions[inst.WorkflowType]
-		if !ok {
-			continue
-		}
-
-		var transName string
-		for tName, trans := range def.Transitions {
-			if trans.FromState == inst.PreviousState && trans.ToState == inst.CurrentState {
-				transName = tName
-				break
-			}
-		}
-		if transName == "" {
-			continue
-		}
-
-		dataCopy := make(map[string]any)
-		maps.Copy(dataCopy, inst.Data)
-
-		toRecover = append(toRecover, recoveryItem{
-			instanceID:     inst.ID,
-			previousState:  inst.PreviousState,
-			currentState:   inst.CurrentState,
-			workflowType:   inst.WorkflowType,
-			transitionName: transName,
-			data:           dataCopy,
-		})
 	}
 	e.mutex.RUnlock()
 
-	// Reset state and re-trigger transitions
-	for _, item := range toRecover {
-		e.mutex.Lock()
-		if inst, ok := e.instances[item.instanceID]; ok {
-			inst.CurrentState = item.previousState
-			inst.LastUpdated = time.Now()
+	var errs []error
+	recovered := 0
+	for _, item := range items {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
 		}
-		e.mutex.Unlock()
-
-		// Persist the reset state
-		if e.persistence != nil {
-			if inst, ok := e.instances[item.instanceID]; ok {
-				_ = e.persistence.SaveWorkflowInstance(inst)
+		err := func() error {
+			e.mutex.Lock()
+			defer e.mutex.Unlock()
+			inst := item.instance
+			if e.stopping.Load() {
+				return fmt.Errorf("state machine is stopping")
 			}
+			if e.uncertain[inst.ID] {
+				return fmt.Errorf("workflow instance %q has unresolved persistence outcome", inst.ID)
+			}
+			if e.instances[inst.ID] != inst || e.transitioning[inst.ID] || inst.Completed ||
+				inst.CurrentState != item.current || inst.PreviousState != item.previous ||
+				!inst.LastUpdated.Equal(item.updated) || e.definitions[inst.WorkflowType] != item.def {
+				return nil // moved since observation or already owned
+			}
+			if item.def == nil {
+				return fmt.Errorf("workflow instance %q has no recovery definition", inst.ID)
+			}
+			transitionName := ""
+			for name, transition := range item.def.Transitions {
+				if transition.FromState == item.previous && transition.ToState == item.current {
+					if transitionName != "" {
+						return fmt.Errorf("workflow instance %q has ambiguous recovery transition", inst.ID)
+					}
+					transitionName = name
+				}
+			}
+			if transitionName == "" {
+				return fmt.Errorf("workflow instance %q has no recovery transition", inst.ID)
+			}
+			// The configured recovery event references the preceding edge but
+			// never rewinds canonical processing state. Establish a durable
+			// pending claim before any external hook; a failed or uncertain
+			// replay remains held across restart.
+			if e.persistence != nil {
+				claimed, err := e.persistence.BeginWorkflowRecovery(ctx, inst)
+				if err != nil {
+					e.holdUncertainLocked(inst.ID)
+					return fmt.Errorf("claim recovery for %q: %w", inst.ID, err)
+				}
+				if !claimed {
+					continued, err := e.resumeCompletedRecoveryLocked(ctx, inst, item.def, item.updated)
+					if continued {
+						recovered++
+					}
+					return err
+				}
+			}
+			e.holdUncertainLocked(inst.ID)
+			if err := e.triggerTransitionLocked(ctx, inst.ID, transitionName, maps.Clone(inst.Data), transitionRecovery); err != nil {
+				return fmt.Errorf("replay processing transition for %q: outcome requires reconciliation: %w", inst.ID, err)
+			}
+			recovered++
+			return nil
+		}()
+		if err != nil {
+			errs = append(errs, err)
 		}
-
-		// Re-trigger the transition asynchronously
-		instanceID := item.instanceID
-		transName := item.transitionName
-		data := item.data
-		e.TrackGoroutine(func() {
-			_ = e.TriggerTransition(ctx, instanceID, transName, data)
-		})
 	}
-
-	return len(toRecover)
+	return recovered, errors.Join(errs...)
 }
 
 // ProvidesServices returns services provided by this module
@@ -381,6 +474,10 @@ func (e *StateMachineEngine) RequiresServices() []modular.ServiceDependency {
 
 // RegisterDefinition registers a state machine definition
 func (e *StateMachineEngine) RegisterDefinition(def *StateMachineDefinition) error {
+	if err := e.beginWork(); err != nil {
+		return err
+	}
+	defer e.wg.Done()
 	if def.Name == "" {
 		return fmt.Errorf("state machine definition must have a name")
 	}
@@ -395,7 +492,37 @@ func (e *StateMachineEngine) RegisterDefinition(def *StateMachineDefinition) err
 
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
-	e.definitions[def.Name] = def
+	if e.stopping.Load() {
+		return fmt.Errorf("state machine is stopping")
+	}
+	for id := range e.transitioning {
+		if inst := e.instances[id]; inst != nil && inst.WorkflowType == def.Name {
+			return fmt.Errorf("workflow definition %q has a transition in progress", def.Name)
+		}
+	}
+	// Snapshot the definition topology; caller-owned pointers cannot mutate
+	// active edges or terminality after registration.
+	copied := *def
+	copied.States = make(map[string]*State, len(def.States))
+	for name, state := range def.States {
+		if state == nil {
+			return fmt.Errorf("workflow state %q is nil", name)
+		}
+		next := *state
+		next.Data = maps.Clone(state.Data)
+		copied.States[name] = &next
+	}
+	copied.Transitions = make(map[string]*Transition, len(def.Transitions))
+	for name, transition := range def.Transitions {
+		if transition == nil {
+			return fmt.Errorf("workflow transition %q is nil", name)
+		}
+		next := *transition
+		next.Data = maps.Clone(transition.Data)
+		copied.Transitions[name] = &next
+	}
+	copied.Data = maps.Clone(def.Data)
+	e.definitions[def.Name] = &copied
 	return nil
 }
 
@@ -419,52 +546,71 @@ func (e *StateMachineEngine) CreateWorkflow(
 	id string,
 	initialData map[string]any,
 ) (*WorkflowInstance, error) {
-	// Find the definition
-	e.mutex.RLock()
+	if err := e.beginWork(); err != nil {
+		return nil, err
+	}
+	defer e.wg.Done()
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
+	if e.stopping.Load() {
+		return nil, fmt.Errorf("state machine is stopping")
+	}
+	if e.uncertain[id] {
+		return nil, fmt.Errorf("workflow instance %q has unresolved persistence outcome", id)
+	}
+	if _, exists := e.instances[id]; exists {
+		return nil, fmt.Errorf("workflow instance %q already exists", id)
+	}
 	def, ok := e.definitions[workflowType]
-	instanceCount := len(e.instances)
-	e.mutex.RUnlock()
-
 	if !ok {
 		return nil, fmt.Errorf("workflow type '%s' not found", workflowType)
 	}
-
-	// Enforce maxInstances limit
-	if e.maxInstances > 0 && instanceCount >= e.maxInstances {
+	if e.maxInstances > 0 && len(e.instances) >= e.maxInstances {
 		return nil, fmt.Errorf("maximum concurrent instances (%d) reached", e.maxInstances)
 	}
 
-	// Create the instance
 	now := time.Now()
 	instance := &WorkflowInstance{
-		ID:           id,
-		WorkflowType: workflowType,
-		CurrentState: def.InitialState,
-		StartTime:    now,
-		LastUpdated:  now,
-		Data:         make(map[string]any),
+		ID: id, WorkflowType: workflowType, CurrentState: def.InitialState,
+		StartTime: now, LastUpdated: now, Data: make(map[string]any),
 	}
-
-	// Copy initial data
 	maps.Copy(instance.Data, initialData)
-
-	// Store the instance
-	e.mutex.Lock()
-	e.instances[id] = instance
-
-	// Add to type index
-	if _, ok := e.instancesByType[workflowType]; !ok {
-		e.instancesByType[workflowType] = make([]string, 0)
-	}
-	e.instancesByType[workflowType] = append(e.instancesByType[workflowType], id)
-	e.mutex.Unlock()
-
-	// Write-through to persistence
 	if e.persistence != nil {
-		_ = e.persistence.SaveWorkflowInstance(instance)
+		if err := e.persistence.CreateWorkflowInstance(instance); err != nil {
+			e.holdUncertainLocked(id)
+			return nil, fmt.Errorf("persist workflow creation %q: outcome requires reconciliation: %w", id, err)
+		}
 	}
+	e.instances[id] = instance
+	e.instancesByType[workflowType] = append(e.instancesByType[workflowType], id)
 
 	return instance, nil
+}
+
+// GetInstanceSnapshot returns a locked snapshot of lifecycle fields and a
+// detached top-level data map. Nested application values are not deep copied.
+func (e *StateMachineEngine) GetInstanceSnapshot(id string) (*WorkflowInstance, error) {
+	e.mutex.RLock()
+	defer e.mutex.RUnlock()
+	inst, ok := e.instances[id]
+	if !ok {
+		return nil, fmt.Errorf("workflow instance %q not found", id)
+	}
+	snapshot := *inst
+	snapshot.Data = maps.Clone(inst.Data)
+	return &snapshot, nil
+}
+
+func (e *StateMachineEngine) GetAllInstancesSnapshot() ([]*WorkflowInstance, error) {
+	e.mutex.RLock()
+	defer e.mutex.RUnlock()
+	instances := make([]*WorkflowInstance, 0, len(e.instances))
+	for _, inst := range e.instances {
+		snapshot := *inst
+		snapshot.Data = maps.Clone(inst.Data)
+		instances = append(instances, &snapshot)
+	}
+	return instances, nil
 }
 
 // GetInstance retrieves a workflow instance by ID
@@ -507,10 +653,73 @@ func (e *StateMachineEngine) TriggerTransition(
 	transitionName string,
 	data map[string]any,
 ) error {
-	// Get the workflow instance
+	// Admit before taking the database writer lock so Stop can honor its deadline.
+	if err := e.beginWork(); err != nil {
+		return err
+	}
+	defer e.wg.Done()
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
+	return e.triggerTransitionLocked(ctx, workflowID, transitionName, data, transitionOrdinary)
+}
 
+type stateTransitionMode uint8
+
+const (
+	transitionOrdinary stateTransitionMode = iota
+	transitionRecovery
+	transitionRecoveryContinuation
+)
+
+// resumeCompletedRecoveryLocked starts just the eligible outgoing edge of a
+// completed recovery receipt, not the already acknowledged predecessor. The
+// captured instance/definition/version is rechecked before the durable claim.
+func (e *StateMachineEngine) resumeCompletedRecoveryLocked(ctx context.Context, source *WorkflowInstance, def *StateMachineDefinition, updated time.Time) (bool, error) {
+	if e.instances[source.ID] != source || source.Completed || e.transitioning[source.ID] ||
+		!source.LastUpdated.Equal(updated) || e.definitions[source.WorkflowType] != def {
+		return false, nil
+	}
+	if e.uncertain[source.ID] {
+		return false, fmt.Errorf("workflow instance %q has unresolved persistence outcome", source.ID)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	edge := ""
+	for name, transition := range def.Transitions {
+		if transition.AutoTransform && transition.FromState == source.CurrentState {
+			if edge != "" {
+				return false, fmt.Errorf("workflow instance %q has ambiguous auto-transform continuation", source.ID)
+			}
+			edge = name
+		}
+	}
+	if edge == "" {
+		return false, nil
+	}
+	if e.persistence == nil {
+		return false, fmt.Errorf("durable recovery continuation requires persistence")
+	}
+	if err := e.persistence.BeginWorkflowContinuation(ctx, source); err != nil {
+		e.holdUncertainLocked(source.ID)
+		return false, fmt.Errorf("claim recovery continuation for %q: %w", source.ID, err)
+	}
+	e.holdUncertainLocked(source.ID)
+	if err := e.triggerTransitionLocked(ctx, source.ID, edge, maps.Clone(source.Data), transitionRecoveryContinuation); err != nil {
+		return false, fmt.Errorf("recovery continuation for %q: outcome requires reconciliation: %w", source.ID, err)
+	}
+	return true, nil
+}
+
+func (e *StateMachineEngine) triggerTransitionLocked(ctx context.Context, workflowID, transitionName string, data map[string]any, mode stateTransitionMode) error {
+	recovery := mode == transitionRecovery
+	claimed := mode != transitionOrdinary
+	if e.uncertain[workflowID] && !claimed {
+		return fmt.Errorf("workflow instance %q has unresolved persistence outcome", workflowID)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	instance, ok := e.instances[workflowID]
 	if !ok {
 		return fmt.Errorf("workflow instance '%s' not found", workflowID)
@@ -529,57 +738,89 @@ func (e *StateMachineEngine) TriggerTransition(
 	}
 
 	// Check if the current state matches the transition's from state
-	if instance.CurrentState != transition.FromState {
+	if (!recovery && instance.CurrentState != transition.FromState) || (recovery && (instance.PreviousState != transition.FromState || instance.CurrentState != transition.ToState)) {
 		return fmt.Errorf("cannot trigger transition '%s' from state '%s', expected '%s'",
 			transitionName, instance.CurrentState, transition.FromState)
 	}
 
-	// Record the old state before any changes
+	// Reserve the instance before calling a hook outside the engine lock.
+	// Another transition on this instance must not run a competing effect.
+	if e.transitioning[workflowID] {
+		return fmt.Errorf("workflow instance %q already has a transition in progress", workflowID)
+	}
+	e.transitioning[workflowID] = true
+	defer delete(e.transitioning, workflowID)
 	oldState := instance.CurrentState
+	fromState := oldState
+	if recovery {
+		fromState = instance.PreviousState
+	}
+	oldUpdated := instance.LastUpdated
+	store := e.persistence
 
-	// Create a transition event (uses FromState/ToState so handlers see
-	// the intended transition without needing instance updated first)
+	// Hooks must see the existing state and intended event, and may read the
+	// engine. Do not hold its global mutex across a hook.
 	now := time.Now()
 	event := TransitionEvent{
-		WorkflowID:   workflowID,
-		TransitionID: transitionName,
-		FromState:    oldState,
-		ToState:      transition.ToState,
-		Timestamp:    now,
-		Data:         data,
+		WorkflowID: workflowID, TransitionID: transitionName,
+		FromState: fromState, ToState: transition.ToState, Timestamp: now, Data: data,
 	}
-
-	// Call the transition handler BEFORE committing the state change.
-	// If the handler fails, the instance state remains unchanged.
-	if e.transitionHandler != nil {
-		// Call handler outside of the mutex lock to prevent deadlocks
-		e.mutex.Unlock()
-		err := e.transitionHandler.HandleTransition(ctx, event)
-		e.mutex.Lock() // Re-acquire lock
+	if handler := e.transitionHandler; handler != nil {
+		err := func() error {
+			e.mutex.Unlock()
+			defer e.mutex.Lock()
+			return handler.HandleTransition(ctx, event)
+		}()
 		if err != nil {
 			return fmt.Errorf("transition handler failed: %w", err)
 		}
 	}
-
-	// Handler succeeded (or none set) — now commit the state change
-	instance.PreviousState = oldState
-	instance.CurrentState = transition.ToState
-	instance.LastUpdated = now
-
-	// Merge data if provided
-	maps.Copy(instance.Data, data)
-
-	// Check if the workflow is now in a final state
-	if state, ok := def.States[transition.ToState]; ok && state.IsFinal {
-		instance.Completed = true
-		if state.IsError {
-			instance.Error = "Workflow ended in error state"
-		}
+	// Recheck identity and source version before publishing. Configuration or
+	// instance replacement while a hook ran cannot commit stale state.
+	if e.instances[workflowID] != instance || instance.CurrentState != oldState || !instance.LastUpdated.Equal(oldUpdated) || e.persistence != store || e.definitions[instance.WorkflowType] != def {
+		e.holdUncertainLocked(workflowID)
+		return fmt.Errorf("workflow instance %q changed during transition; handler outcome may require reconciliation", workflowID)
 	}
 
-	// Write-through to persistence after state commit
-	if e.persistence != nil {
-		_ = e.persistence.SaveWorkflowInstance(instance)
+	// Stage the next state without exposing it until configured persistence
+	// acknowledges the write. A handler may already have performed an effect;
+	// on storage failure report that uncertainty rather than false success.
+	next := *instance
+	next.Data = maps.Clone(instance.Data)
+	if next.Data == nil {
+		next.Data = make(map[string]any)
+	}
+	next.PreviousState = fromState
+	next.CurrentState = transition.ToState
+	next.LastUpdated = now
+	maps.Copy(next.Data, data)
+	if state, ok := def.States[transition.ToState]; ok && state.IsFinal {
+		next.Completed = true
+		if state.IsError {
+			next.Error = "Workflow ended in error state"
+		}
+	}
+	if store != nil {
+		var err error
+		if claimed {
+			err = store.FinishWorkflowRecovery(ctx, instance, &next)
+		} else {
+			err = store.SaveWorkflowInstance(&next)
+		}
+		if err != nil {
+			e.holdUncertainLocked(workflowID)
+			return fmt.Errorf("persist transition %q: handler outcome may require reconciliation: %w", transitionName, err)
+		}
+	}
+	// Do not rewrite immutable identity/time fields on legacy escaped pointers.
+	instance.PreviousState = next.PreviousState
+	instance.CurrentState = next.CurrentState
+	instance.LastUpdated = next.LastUpdated
+	instance.Data = next.Data
+	instance.Completed = next.Completed
+	instance.Error = next.Error
+	if claimed {
+		e.clearUncertainLocked(workflowID)
 	}
 
 	// Check for auto-transform transitions from the new state.
@@ -589,6 +830,22 @@ func (e *StateMachineEngine) TriggerTransition(
 	// caller (e.g., an HTTP request handler whose context gets cancelled
 	// after the response is written).
 	if !instance.Completed {
+		if claimed && store != nil {
+			for _, nextTransition := range def.Transitions {
+				if nextTransition.AutoTransform && nextTransition.FromState == instance.CurrentState {
+					source, version := instance, instance.LastUpdated
+					e.TrackGoroutine(func() {
+						e.mutex.Lock()
+						defer e.mutex.Unlock()
+						if _, err := e.resumeCompletedRecoveryLocked(context.Background(), source, def, version); err != nil {
+							log.Printf("state machine recovery continuation: %v", err)
+						}
+					})
+					break
+				}
+			}
+			return nil
+		}
 		for autoName, autoTrans := range def.Transitions {
 			if autoTrans.AutoTransform && autoTrans.FromState == instance.CurrentState {
 				autoTransName := autoName

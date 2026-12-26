@@ -132,7 +132,7 @@ func (s *StateMachineTransitionStep) executeViaEngine(ctx context.Context, pc *P
 
 	// Fetch the new state from the engine (read-back failure is non-fatal)
 	newState := ""
-	if instance, lookupErr := engine.GetInstance(entityID); lookupErr == nil {
+	if instance, lookupErr := engine.GetInstanceSnapshot(entityID); lookupErr == nil {
 		newState = instance.CurrentState
 	}
 
