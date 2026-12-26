@@ -76,6 +76,13 @@ func openRegularInput(root *os.Root, name string, limit int64, expected os.FileI
 	}
 	// Anchor each directory separately. Refuse even intra-root symlink parents.
 	parent := root
+	// Only the current descendant root is owned here. The caller's root
+	// and, on success, the opened leaf file remain the caller's responsibility.
+	defer func() {
+		if parent != root {
+			_ = parent.Close()
+		}
+	}()
 	parts := strings.Split(clean, "/")
 	for _, part := range parts[:len(parts)-1] {
 		before, err := parent.Lstat(part)
@@ -89,10 +96,13 @@ func openRegularInput(root *os.Root, name string, limit int64, expected os.FileI
 		if err != nil {
 			return regularInput{}, err
 		}
-		defer next.Close()
 		after, err := next.Stat(".")
 		if err != nil || !os.SameFile(before, after) || !after.IsDir() {
+			_ = next.Close()
 			return regularInput{}, fmt.Errorf("regular file parent identity changed")
+		}
+		if parent != root {
+			_ = parent.Close()
 		}
 		parent = next
 	}

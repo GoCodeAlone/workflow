@@ -125,3 +125,36 @@ func TestSigningFIFORejectedBeforeReadAndInventory(t *testing.T) {
 		t.Fatal("FIFO opened as regular")
 	}
 }
+
+// The walker may close each intermediate directory root as it advances. The
+// independently opened leaf and the caller's original root must remain usable
+// after both successful multi-level traversal and a later missing leaf.
+func TestSigningNestedRootTraversal(t *testing.T) {
+	base := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(base, "a", "b", "c"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "a", "b", "c", "file"), []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := openPhysicalRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	r, err := openRegularInput(root, "a/b/c/file", 3, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.file.Close()
+	if got, err := r.hash(); err != nil || got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+		t.Fatalf("nested accessible descriptor: %s %v", got, err)
+	}
+	if missing, err := openRegularInput(root, "a/b/c/missing", 3, nil); err == nil {
+		_ = missing.file.Close()
+		t.Fatal("missing leaf accepted")
+	}
+	if got, err := readRegularRoot(root, "a/b/c/file", 3); err != nil || string(got) != "abc" {
+		t.Fatalf("caller root lost custody: %q %v", got, err)
+	}
+}
