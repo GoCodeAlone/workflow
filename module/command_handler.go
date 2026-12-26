@@ -174,20 +174,13 @@ func (h *CommandHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// !isConcrete: different implementation – use PipelineRunner.Run() fallback.
 		concretePipeline, isConcrete := pipeline.(*Pipeline)
 		if isConcrete && concretePipeline != nil {
-			// Inject HTTP context so delegate steps can forward directly
-			concretePipeline.Metadata = map[string]any{
-				"_http_request":         r,
-				"_http_response_writer": w,
-			}
-			if concretePipeline.RoutePattern != "" {
-				concretePipeline.Metadata["_route_pattern"] = concretePipeline.RoutePattern
-			}
+			requestPipeline := cqrsRequestPipeline(concretePipeline, w, r)
 			var pc *PipelineContext
 			var err error
 			if h.executionTracker != nil {
-				pc, err = h.executionTracker.TrackPipelineExecution(r.Context(), concretePipeline, triggerData, r)
+				pc, err = h.executionTracker.TrackPipelineExecution(r.Context(), requestPipeline, triggerData, r)
 			} else {
-				pc, err = concretePipeline.Execute(r.Context(), triggerData)
+				pc, err = requestPipeline.Execute(r.Context(), triggerData)
 			}
 			if err != nil {
 				if pc == nil || pc.Metadata["_response_handled"] != true {
