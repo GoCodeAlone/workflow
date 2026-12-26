@@ -343,3 +343,61 @@ func TestSagaSnapshotCollectionNilArrayAndOpaqueContract(t *testing.T) {
 		t.Fatal("collection or opaque value contract changed")
 	}
 }
+
+func TestSagaDetachedScalarMapAndDeferredPlanCustody(t *testing.T) {
+	type label string
+	c := NewCoordinator(nil)
+	first := c.StartSaga("scalar", "pipe", SagaConfig{CompensationOrder: "reverse"})
+	first.Status = SagaFailed
+
+	output := map[string]any{"label": label("original"), "nil": nil}
+	config := map[string]any{}
+	if err := c.RecordStepCompleted("scalar", CompletedStep{Name: "without-undo"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RecordStepCompleted("scalar", CompletedStep{Name: "with-undo", Output: output}, &CompensationStep{
+		StepName: "with-undo", Type: "restore", Config: config,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	output["label"] = label("input changed")
+	config["unexpected"] = true
+
+	repeated := c.StartSaga("scalar", "unrelated", SagaConfig{})
+	if repeated.Status != SagaRunning || repeated.PipelineName != "pipe" ||
+		repeated.CompletedSteps[1].Output["label"] != label("original") ||
+		repeated.CompletedSteps[1].Output["nil"] != nil {
+		t.Fatalf("retained saga or scalar type changed: %+v", repeated)
+	}
+	if repeated.compensations != nil || repeated.compensationRegistrations != nil {
+		t.Fatal("snapshot exposed coordinator-private compensation plan")
+	}
+	repeated.CompletedSteps[1].Output["label"] = label("snapshot changed")
+
+	plan, err := c.TriggerCompensation(t.Context(), "scalar", "failed", errors.New("failed"))
+	if err != nil || len(plan.Steps) != 1 {
+		t.Fatalf("unexpected plan: %+v %v", plan, err)
+	}
+	action := plan.Steps[0]
+	if action.StepName != "with-undo" || action.Compensation.Type != "restore" ||
+		action.Compensation.Config == nil || len(action.Compensation.Config) != 0 ||
+		action.StepOutput["label"] != label("original") {
+		t.Fatalf("deferred plan lost ownership or concrete types: %+v", action)
+	}
+	action.Compensation.Config["changed"] = true
+	action.StepOutput["label"] = label("plan changed")
+	if err := c.RecordCompensation("scalar", "without-undo", nil); err == nil {
+		t.Fatal("unplanned receipt accepted")
+	}
+	if err := c.RecordCompensation("scalar", "with-undo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.FinishCompensation("scalar"); err != nil {
+		t.Fatal(err)
+	}
+	final, err := c.GetState("scalar")
+	if err != nil || final.Status != SagaCompensated ||
+		final.CompletedSteps[1].Output["label"] != label("original") {
+		t.Fatalf("detached data or final custody changed: %+v %v", final, err)
+	}
+}

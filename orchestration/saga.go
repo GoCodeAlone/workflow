@@ -38,9 +38,16 @@ type SagaState struct {
 	StartedAt        time.Time         `json:"started_at"`
 	CompletedAt      *time.Time        `json:"completed_at,omitempty"`
 
-	// compensations stores the compensation config registered for each step,
-	// keyed by step name. Not exported; used internally by the Coordinator.
-	compensations map[string]*CompensationStep
+	// Keep ordered owned registrations while the saga runs. Build the
+	// lookup only when compensation is triggered; successful sagas never
+	// need a compensation lookup. Both fields are coordinator-private.
+	compensationRegistrations []sagaCompensationRegistration
+	compensations             map[string]*CompensationStep
+}
+
+type sagaCompensationRegistration struct {
+	completedStepName string
+	compensation      CompensationStep
 }
 
 // SagaStatus represents the current status of a saga.
@@ -103,11 +110,19 @@ func NewCoordinator(logger *slog.Logger) *Coordinator {
 // StartSaga begins tracking a new saga execution. Reusing an ID returns a
 // detached snapshot of the existing execution; it never resets that execution.
 func (c *Coordinator) StartSaga(id, pipelineName string, config SagaConfig) *SagaState {
+	state := c.startSagaSnapshot(id, pipelineName, config)
+	return &state
+}
+
+// Return the detached value by value so callers need not pay for a heap
+// allocation when they do not retain the returned snapshot. The actual
+// snapshot is still made while the coordinator owns the authoritative lock.
+func (c *Coordinator) startSagaSnapshot(id, pipelineName string, config SagaConfig) SagaState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	if existing, ok := c.sagas[id]; ok {
-		return snapshotSaga(existing)
+		return snapshotSagaValue(existing)
 	}
 
 	state := &SagaState{
@@ -117,12 +132,11 @@ func (c *Coordinator) StartSaga(id, pipelineName string, config SagaConfig) *Sag
 		Config:         config,
 		CompletedSteps: make([]CompletedStep, 0),
 		StartedAt:      time.Now(),
-		compensations:  make(map[string]*CompensationStep),
 	}
 
 	c.sagas[id] = state
 	c.logger.Info("Saga started", "saga_id", id, "pipeline", pipelineName)
-	return snapshotSaga(state)
+	return snapshotSagaValue(state)
 }
 
 // RecordStepCompleted records a step completion with its output and optional
@@ -154,7 +168,9 @@ func (c *Coordinator) RecordStepCompleted(sagaID string, step CompletedStep, com
 	if compensation != nil {
 		owned := *compensation
 		owned.Config = cloneSagaMap(owned.Config)
-		state.compensations[step.Name] = &owned
+		state.compensationRegistrations = append(state.compensationRegistrations, sagaCompensationRegistration{
+			completedStepName: step.Name, compensation: owned,
+		})
 	}
 
 	c.logger.Info("Saga step completed",
@@ -206,6 +222,14 @@ func (c *Coordinator) TriggerCompensation(ctx context.Context, sagaID string, fa
 		return nil, fmt.Errorf("saga %q is not running (status: %s)", sagaID, state.Status)
 	}
 
+	if len(state.compensationRegistrations) > 0 {
+		state.compensations = make(map[string]*CompensationStep, len(state.compensationRegistrations))
+		for i := range state.compensationRegistrations {
+			registration := &state.compensationRegistrations[i]
+			state.compensations[registration.completedStepName] = &registration.compensation
+		}
+	}
+	state.compensationRegistrations = nil
 	state.Status = SagaCompensating
 	state.FailedStep = failedStep
 	if err != nil {
@@ -416,6 +440,11 @@ func (c *Coordinator) TimeoutSaga(ctx context.Context, sagaID string) (*Compensa
 // containers. Opaque custom Go values in configuration/output must be immutable
 // while shared with the coordinator; they are not lifecycle authority.
 func snapshotSaga(state *SagaState) *SagaState {
+	copy := snapshotSagaValue(state)
+	return &copy
+}
+
+func snapshotSagaValue(state *SagaState) SagaState {
 	copy := *state
 	copy.CompletedSteps = slices.Clone(state.CompletedSteps)
 	for i := range copy.CompletedSteps {
@@ -428,7 +457,8 @@ func snapshotSaga(state *SagaState) *SagaState {
 	}
 	// The internal plan is not part of the public snapshot.
 	copy.compensations = nil
-	return &copy
+	copy.compensationRegistrations = nil
+	return copy
 }
 
 // Track conventional collection identity to preserve cycles and Go types
@@ -444,7 +474,29 @@ func cloneSagaMap(data map[string]any) map[string]any {
 	if data == nil {
 		return nil
 	}
-	return cloneSagaValue(reflect.ValueOf(data), make(map[sagaContainerKey]reflect.Value)).Interface().(map[string]any)
+	// Copy the ordinary map directly. Its scalar and opaque immutable leaf
+	// values already have detached value semantics, so only conventional
+	// mutable collections need reflection or cycle tracking. Seed the root
+	// in the memo before the first recursive copy, preserving cycles that
+	// point back into this map.
+	out := make(map[string]any, len(data))
+	var seen map[sagaContainerKey]reflect.Value
+	for key, value := range data {
+		if value != nil {
+			v := reflect.ValueOf(value)
+			switch v.Kind() {
+			case reflect.Map, reflect.Slice, reflect.Array:
+				if seen == nil {
+					seen = make(map[sagaContainerKey]reflect.Value)
+					root := reflect.ValueOf(data)
+					seen[sagaContainerKey{typ: root.Type(), pointer: root.Pointer()}] = reflect.ValueOf(out)
+				}
+				value = cloneSagaValue(v, seen).Interface()
+			}
+		}
+		out[key] = value
+	}
+	return out
 }
 
 func cloneSagaValue(v reflect.Value, seen map[sagaContainerKey]reflect.Value) reflect.Value {
