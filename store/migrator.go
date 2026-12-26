@@ -3,11 +3,15 @@ package store
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/GoCodeAlone/workflow/pkg/postgreslock"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -27,18 +31,28 @@ func NewMigrator(pool *pgxpool.Pool) *Migrator {
 // Migrate applies all pending migrations in order. It uses an advisory lock
 // to prevent concurrent migration runs and tracks applied migrations in a
 // schema_migrations table.
-func (m *Migrator) Migrate(ctx context.Context) error {
-	// Acquire advisory lock to prevent concurrent migrations.
-	_, err := m.pool.Exec(ctx, `SELECT pg_advisory_lock(1)`)
+func (m *Migrator) Migrate(ctx context.Context) (retErr error) {
+	// Preserve the existing database-wide key and own its physical session
+	// for the entire migration, including the tracking table and transactions.
+	lease, err := postgreslock.Acquire(ctx, m.pool, 1, postgreslock.Exclusive)
 	if err != nil {
 		return fmt.Errorf("acquire advisory lock: %w", err)
 	}
 	defer func() {
-		_, _ = m.pool.Exec(ctx, `SELECT pg_advisory_unlock(1)`)
+		// A canceled operation still owns cleanup. Release verifies unlock on
+		// this session and discards it if ownership cannot be confirmed.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := lease.Release(cleanup); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("release migration advisory lock: %w", err))
+		}
 	}()
+	return lease.WithConn(ctx, migrateOnSession)
+}
 
+func migrateOnSession(ctx context.Context, conn *pgx.Conn) error {
 	// Ensure migration tracking table exists.
-	_, err = m.pool.Exec(ctx, `
+	_, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version TEXT PRIMARY KEY,
 			applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -49,7 +63,7 @@ func (m *Migrator) Migrate(ctx context.Context) error {
 
 	// Get already-applied migrations.
 	applied := map[string]bool{}
-	rows, err := m.pool.Query(ctx, `SELECT version FROM schema_migrations`)
+	rows, err := conn.Query(ctx, `SELECT version FROM schema_migrations`)
 	if err != nil {
 		return fmt.Errorf("query applied migrations: %w", err)
 	}
@@ -92,25 +106,37 @@ func (m *Migrator) Migrate(ctx context.Context) error {
 			return fmt.Errorf("read migration %s: %w", entry.Name(), err)
 		}
 
-		tx, err := m.pool.Begin(ctx)
-		if err != nil {
-			return fmt.Errorf("begin tx for %s: %w", entry.Name(), err)
-		}
-
-		if _, err := tx.Exec(ctx, string(content)); err != nil {
-			_ = tx.Rollback(ctx)
-			return fmt.Errorf("execute migration %s: %w", entry.Name(), err)
-		}
-
-		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, version); err != nil {
-			_ = tx.Rollback(ctx)
-			return fmt.Errorf("record migration %s: %w", entry.Name(), err)
-		}
-
-		if err := tx.Commit(ctx); err != nil {
-			return fmt.Errorf("commit migration %s: %w", entry.Name(), err)
+		if err := applyMigration(ctx, conn, entry.Name(), version, string(content)); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+// Each file's DDL and receipt commit atomically, preserving the existing
+// per-file transaction boundary. Do not retry an ambiguous commit in place.
+func applyMigration(ctx context.Context, conn *pgx.Conn, filename, version, content string) (retErr error) {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx for %s: %w", filename, err)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := tx.Rollback(cleanup); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			retErr = errors.Join(retErr, fmt.Errorf("rollback migration %s: %w", filename, err))
+		}
+	}()
+
+	if _, err := tx.Exec(ctx, content); err != nil {
+		return fmt.Errorf("execute migration %s: %w", filename, err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, version); err != nil {
+		return fmt.Errorf("record migration %s: %w", filename, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit migration %s: %w", filename, err)
+	}
 	return nil
 }

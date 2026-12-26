@@ -95,8 +95,8 @@ func migrateIsolatedPGSchema(t *testing.T, schemaDSN string) {
 	if err != nil {
 		t.Fatalf("parse migration pg config: %v", err)
 	}
-	// Run Migrator on a single-connection pool so session-level advisory
-	// lock and unlock always execute on the same backend session.
+	// Keep this fixture's connection budget at one. Migrator now pins its
+	// own advisory-lock session, including all migration work and unlock.
 	cfg.MaxConns = 1
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

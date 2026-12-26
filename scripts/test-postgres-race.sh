@@ -13,7 +13,13 @@ verify_receipt() {
       ["github.com/GoCodeAlone/workflow/pkg/postgreslock", "TestSharedNativeSessionLive"],
       ["github.com/GoCodeAlone/workflow/pkg/postgreslock", "TestCanceledOperationWaitersLive"],
       ["github.com/GoCodeAlone/workflow/module", "TestPostgresIaCStateStore_OwnedSessionLive"],
-      ["github.com/GoCodeAlone/workflow/module", "TestCleanupPending_PostgresLifecycleLiveRoundTrip"]
+      ["github.com/GoCodeAlone/workflow/module", "TestCleanupPending_PostgresLifecycleLiveRoundTrip"],
+      ["github.com/GoCodeAlone/workflow/store", "TestMigratorOwnedSessionLive"],
+      ["github.com/GoCodeAlone/workflow/store", "TestMigratorCanceledWaiterLive"],
+      ["github.com/GoCodeAlone/workflow/store", "TestMigratorLostUnlockLive"],
+      ["github.com/GoCodeAlone/workflow/store", "TestMigratorInterruptedUnlockLive"],
+      ["github.com/GoCodeAlone/workflow/store", "TestMigratorRollbackReceiptLive"],
+      ["github.com/GoCodeAlone/workflow/store", "TestMigratorConcurrentContendersLive"]
     ] as $required
     | . as $events
     | all($required[];
@@ -55,7 +61,7 @@ command -v go >/dev/null
 
 # Do not inherit a developer/runner database connection. No credential is
 # needed: only the current OS user can access the mode-0700 socket directory.
-unset POSTGRES_TEST_URL PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD
+unset POSTGRES_TEST_URL PG_URL PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD
 unset PGPASSFILE PGSERVICE PGSERVICEFILE PGOPTIONS PGSSLMODE PGCONNECT_TIMEOUT PGDATA
 umask 077
 fixture="$(mktemp -d /tmp/workflow-pg-race.XXXXXXXX)"
@@ -110,8 +116,8 @@ echo "Verified private socket PostgreSQL $major fixture"
 # Only these exact live tests see the fixture. Broad Go matrix tests keep
 # their existing behavior; do not activate other opt-in database suites.
 export POSTGRES_TEST_URL="postgres://workflow_pg_ci@localhost/postgres?host=$socket&port=5432&sslmode=disable"
-GOWORK=off go test -race -count=1 -mod=readonly -json ./pkg/postgreslock ./module \
-  -run '^(TestOwnedSessionLive|TestSharedNativeSessionLive|TestCanceledOperationWaitersLive|TestPostgresIaCStateStore_OwnedSessionLive|TestCleanupPending_PostgresLifecycleLiveRoundTrip)$' \
+GOWORK=off go test -race -count=1 -mod=readonly -json ./pkg/postgreslock ./module ./store \
+  -run '^(TestOwnedSessionLive|TestSharedNativeSessionLive|TestCanceledOperationWaitersLive|TestPostgresIaCStateStore_OwnedSessionLive|TestCleanupPending_PostgresLifecycleLiveRoundTrip|TestMigratorOwnedSessionLive|TestMigratorCanceledWaiterLive|TestMigratorLostUnlockLive|TestMigratorInterruptedUnlockLive|TestMigratorRollbackReceiptLive|TestMigratorConcurrentContendersLive)$' \
   -timeout=5m | tee "$result"
 verify_receipt "$result"
 leaks="$("${psql[@]}" -c "select (select count(*) from pg_locks where locktype='advisory'), (select count(*) from pg_stat_activity where state like 'idle in transaction%')")"
@@ -119,4 +125,4 @@ if [[ "$leaks" != '0|0' ]]; then
   echo "PostgreSQL race suite left advisory locks or idle transactions: $leaks" >&2
   exit 1
 fi
-echo "All five named PostgreSQL race tests passed without skips; zero leaked advisory locks or idle transactions."
+echo "All eleven named PostgreSQL race tests passed without skips; zero leaked advisory locks or idle transactions."
