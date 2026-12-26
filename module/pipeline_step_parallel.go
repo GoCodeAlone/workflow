@@ -235,12 +235,12 @@ func buildParallelChildContext(parent *PipelineContext) *PipelineContext {
 		childOutputs[k] = out
 	}
 
-	return &PipelineContext{
+	return inheritChildTemplatePolicy(parent, &PipelineContext{
 		TriggerData: childTrigger,
 		StepOutputs: childOutputs,
 		Current:     childCurrent,
 		Metadata:    childMeta,
-	}
+	})
 }
 
 // buildParallelStepDirect constructs a ParallelStep from pre-built PipelineSteps

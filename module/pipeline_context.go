@@ -13,3 +13,15 @@ type StepResult = interfaces.StepResult
 // NewPipelineContext creates a PipelineContext initialized with trigger data.
 // Delegates to interfaces.NewPipelineContext.
 var NewPipelineContext = interfaces.NewPipelineContext
+
+// inheritChildTemplatePolicy preserves the parent's effective template
+// policy and logger identity without changing the caller-owned child
+// data copies. Nil logger remains nil so existing fallback semantics
+// stay with the template/log step, never this boundary.
+func inheritChildTemplatePolicy(parent, child *PipelineContext) *PipelineContext {
+	if parent != nil {
+		child.StrictTemplates = parent.StrictTemplates
+		child.Logger = parent.Logger
+	}
+	return child
+}
