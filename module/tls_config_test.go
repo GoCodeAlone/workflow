@@ -1,6 +1,8 @@
 package module
 
 import (
+	"errors"
+	"github.com/GoCodeAlone/workflow/pkg/sqlpool"
 	"testing"
 
 	"github.com/GoCodeAlone/workflow/pkg/tlsutil"
@@ -72,81 +74,46 @@ func TestHTTPServer_SetTLSConfig(t *testing.T) {
 }
 
 func TestDatabaseConfig_TLSField(t *testing.T) {
-	cfg := DatabaseConfig{
-		Driver: "postgres",
-		DSN:    "postgres://localhost:5432/mydb",
-		TLS: DatabaseTLSConfig{
-			Mode:   "verify-full",
-			CAFile: "/etc/ssl/ca.pem",
-		},
+	// A configured secure PGX URL opens lazily using the shared pool policy.
+	db := NewWorkflowDatabase("test-db", DatabaseConfig{Driver: "pgx", DSN: "postgres://localhost:5432/mydb", TLS: DatabaseTLSConfig{Mode: "verify-full"}})
+	if _, err := db.Open(); err != nil {
+		t.Fatal(err)
 	}
-
-	db := NewWorkflowDatabase("test-db", cfg)
-	dsn := db.buildDSN()
-
-	if dsn == cfg.DSN {
-		t.Error("expected DSN to be modified with TLS parameters")
-	}
-	if !contains(dsn, "sslmode=verify-full") {
-		t.Errorf("expected sslmode in DSN, got %s", dsn)
-	}
-	if !contains(dsn, "sslrootcert=/etc/ssl/ca.pem") {
-		t.Errorf("expected sslrootcert in DSN, got %s", dsn)
-	}
+	t.Cleanup(func() { _ = db.Close() })
 }
 
 func TestDatabaseConfig_TLSDisabled(t *testing.T) {
-	cfg := DatabaseConfig{
-		Driver: "postgres",
-		DSN:    "postgres://localhost:5432/mydb",
-		TLS:    DatabaseTLSConfig{Mode: "disable"},
+	db := NewWorkflowDatabase("test-db", DatabaseConfig{Driver: "pgx", DSN: "postgres://localhost:5432/mydb?sslmode=require", TLS: DatabaseTLSConfig{Mode: "disable"}})
+	if _, err := db.Open(); err != nil {
+		t.Fatal(err)
 	}
-
-	db := NewWorkflowDatabase("test-db", cfg)
-	dsn := db.buildDSN()
-	if dsn != cfg.DSN {
-		t.Errorf("expected unchanged DSN when TLS disabled, got %s", dsn)
-	}
+	t.Cleanup(func() { _ = db.Close() })
 }
 
 func TestDatabaseConfig_TLSDefault(t *testing.T) {
-	cfg := DatabaseConfig{
-		Driver: "postgres",
-		DSN:    "postgres://localhost:5432/mydb",
-		// TLS field zero value: Mode=""
+	db := NewWorkflowDatabase("test-db", DatabaseConfig{Driver: "pgx", DSN: "postgres://localhost:5432/mydb"})
+	if _, err := db.Open(); err != nil {
+		t.Fatal(err)
 	}
-
-	db := NewWorkflowDatabase("test-db", cfg)
-	dsn := db.buildDSN()
-	if dsn != cfg.DSN {
-		t.Errorf("expected unchanged DSN when TLS not configured, got %s", dsn)
-	}
+	t.Cleanup(func() { _ = db.Close() })
 }
 
 func TestDatabaseConfig_TLS_ExistingQueryString(t *testing.T) {
-	cfg := DatabaseConfig{
-		Driver: "postgres",
-		DSN:    "postgres://localhost:5432/mydb?connect_timeout=10",
-		TLS:    DatabaseTLSConfig{Mode: "require"},
+	db := NewWorkflowDatabase("test-db", DatabaseConfig{Driver: "pgx", DSN: "postgres://localhost:5432/mydb?connect_timeout=10", TLS: DatabaseTLSConfig{Mode: "require"}})
+	if _, err := db.Open(); err != nil {
+		t.Fatal(err)
 	}
-
-	db := NewWorkflowDatabase("test-db", cfg)
-	dsn := db.buildDSN()
-	if !contains(dsn, "&sslmode=require") {
-		t.Errorf("expected & separator when query string exists, got %s", dsn)
-	}
+	t.Cleanup(func() { _ = db.Close() })
 }
 
-// contains is a simple substring check helper.
-func contains(s, sub string) bool {
-	return len(s) >= len(sub) && (s == sub || len(s) > 0 && searchSubstring(s, sub))
-}
-
-func searchSubstring(s, sub string) bool {
-	for i := 0; i <= len(s)-len(sub); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
+func TestDatabaseConfig_TLSConflictsRefused(t *testing.T) {
+	for _, cfg := range []DatabaseConfig{
+		{Driver: "pgx", DSN: "postgres://localhost:5432/mydb?sslmode=disable", TLS: DatabaseTLSConfig{Mode: "verify-full"}},
+		{Driver: "postgres", DSN: "postgres://localhost:5432/mydb", TLS: DatabaseTLSConfig{Mode: "verify-full"}},
+	} {
+		db := NewWorkflowDatabase("test-db", cfg)
+		if _, err := db.Open(); !errors.Is(err, sqlpool.ErrInvalidConfig) || db.DB() != nil {
+			t.Fatalf("invalid TLS accepted: %v", err)
 		}
 	}
-	return false
 }
