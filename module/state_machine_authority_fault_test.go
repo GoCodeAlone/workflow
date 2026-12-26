@@ -55,7 +55,7 @@ var errAuthorityLostACK = errors.New("synthetic acknowledgement lost")
 func (t *authorityFaultTx) Commit() error {
 	mode := t.owner.mode.Swap(0)
 	if mode == 1 {
-		if err := t.Tx.Rollback(); err != nil {
+		if err := t.Rollback(); err != nil {
 			return err
 		}
 		return errAuthorityLostACK
