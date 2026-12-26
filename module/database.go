@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GoCodeAlone/modular"
+	"github.com/GoCodeAlone/workflow/pkg/sqlpool"
 )
 
 // validIdentifier matches safe SQL identifiers (alphanumeric, underscore, dot for schema.table).
@@ -27,7 +28,8 @@ func validateIdentifier(name string) error {
 
 // DatabaseTLSConfig holds TLS settings for database connections.
 type DatabaseTLSConfig struct {
-	// Mode controls SSL behaviour: disable | require | verify-ca | verify-full (PostgreSQL naming).
+	// Mode applies a secure PGX URL overlay: require | verify-ca | verify-full.
+	// Empty or disable preserves legacy DSN-owned SSL behavior.
 	Mode   string `json:"mode" yaml:"mode"`
 	CAFile string `json:"ca_file" yaml:"ca_file"`
 }
@@ -52,10 +54,11 @@ type QueryResult struct {
 
 // WorkflowDatabase wraps database/sql for workflow use
 type WorkflowDatabase struct {
-	name   string
-	config DatabaseConfig
-	db     *sql.DB
-	mu     sync.RWMutex
+	name      string
+	config    DatabaseConfig
+	db        *sql.DB
+	configErr error
+	mu        sync.RWMutex
 }
 
 // NewWorkflowDatabase creates a new WorkflowDatabase module
@@ -73,6 +76,9 @@ func (w *WorkflowDatabase) Name() string {
 
 // Init registers the database as a service
 func (w *WorkflowDatabase) Init(app modular.Application) error {
+	if err := w.validateConfig(); err != nil {
+		return err
+	}
 	return app.RegisterService(w.name, w)
 }
 
@@ -93,26 +99,16 @@ func (w *WorkflowDatabase) RequiresServices() []modular.ServiceDependency {
 	return nil
 }
 
-// buildDSN returns the DSN with TLS parameters appended for supported drivers.
-func (w *WorkflowDatabase) buildDSN() string {
-	dsn := w.config.DSN
-	mode := w.config.TLS.Mode
-	if mode == "" || mode == "disable" {
-		return dsn
-	}
+func (w *WorkflowDatabase) poolConfig() sqlpool.Config {
+	c := w.config
+	return sqlpool.Config{Driver: c.Driver, DSN: c.DSN, MaxOpenConns: c.MaxOpenConns, MaxIdleConns: c.MaxIdleConns, ConnMaxLifetime: c.ConnMaxLifetime, TLS: sqlpool.TLSConfig{Mode: c.TLS.Mode, CAFile: c.TLS.CAFile}}
+}
 
-	switch w.config.Driver {
-	case "postgres", "pgx", "pgx/v5":
-		sep := "?"
-		if strings.ContainsRune(dsn, '?') {
-			sep = "&"
-		}
-		dsn += sep + "sslmode=" + mode
-		if w.config.TLS.CAFile != "" {
-			dsn += "&sslrootcert=" + w.config.TLS.CAFile
-		}
+func (w *WorkflowDatabase) validateConfig() error {
+	if w.configErr != nil {
+		return w.configErr
 	}
-	return dsn
+	return sqlpool.Validate(w.poolConfig())
 }
 
 // Open opens the database connection using config
@@ -120,23 +116,16 @@ func (w *WorkflowDatabase) Open() (*sql.DB, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
+	if w.configErr != nil {
+		return nil, w.configErr
+	}
 	if w.db != nil {
 		return w.db, nil
 	}
 
-	db, err := openWorkflowSQLDatabase(w.config.Driver, w.buildDSN())
+	db, err := sqlpool.Open(w.poolConfig())
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
-	}
-
-	if w.config.MaxOpenConns > 0 {
-		db.SetMaxOpenConns(w.config.MaxOpenConns)
-	}
-	if w.config.MaxIdleConns > 0 {
-		db.SetMaxIdleConns(w.config.MaxIdleConns)
-	}
-	if w.config.ConnMaxLifetime > 0 {
-		db.SetConnMaxLifetime(w.config.ConnMaxLifetime)
 	}
 
 	w.db = db
@@ -148,6 +137,9 @@ func (w *WorkflowDatabase) Open() (*sql.DB, error) {
 // separate persistence.store module.
 func (w *WorkflowDatabase) Start(ctx context.Context) error {
 	if w.config.DSN == "" {
+		if err := w.validateConfig(); err != nil {
+			return err
+		}
 		return nil // no DSN configured, skip auto-open
 	}
 	_, err := w.Open()
