@@ -134,5 +134,11 @@
     "contextSHA256": "069bd1f719832b8a400e6feb03d714ed5f91cadcb7b925bd977cc81e8aca17d4",
     "state": "staged",
     "presence": "present"
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "d1a089ddeb4fcb99204cfb966e410e36b2e6564b5a19e3d7474806898be12a4b",
+    "state": "staged",
+    "presence": "present"
   }
 ]
