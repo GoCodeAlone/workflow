@@ -1786,6 +1786,7 @@ type installedPluginJSON struct {
 	Description      string                       `json:"description"`
 	License          string                       `json:"license,omitempty"`
 	Repository       string                       `json:"repository,omitempty"`
+	Homepage         string                       `json:"homepage,omitempty"`
 	Tier             string                       `json:"tier,omitempty"`
 	Tags             []string                     `json:"tags,omitempty"`
 	Type             string                       `json:"type,omitempty"`
@@ -1810,11 +1811,12 @@ type installedPluginJSON struct {
 }
 
 type installedPluginCapabilities struct {
-	ModuleTypes   []string             `json:"moduleTypes,omitempty"`
-	StepTypes     []string             `json:"stepTypes,omitempty"`
-	TriggerTypes  []string             `json:"triggerTypes,omitempty"`
-	ResourceTypes []string             `json:"resourceTypes,omitempty"`
-	IaCProvider   *RegistryIaCProvider `json:"iacProvider,omitempty"`
+	ModuleTypes      []string             `json:"moduleTypes,omitempty"`
+	StepTypes        []string             `json:"stepTypes,omitempty"`
+	TriggerTypes     []string             `json:"triggerTypes,omitempty"`
+	ResourceTypes    []string             `json:"resourceTypes,omitempty"`
+	IaCStateBackends []string             `json:"iacStateBackends,omitempty"`
+	IaCProvider      *RegistryIaCProvider `json:"iacProvider,omitempty"`
 	// CLICommands flow through to plugin.json so BuildCLIRegistry can
 	// discover plugin-provided wfctl subcommands after install. Earlier
 	// versions of writeInstalledManifest dropped this field, leaving
@@ -1838,6 +1840,7 @@ func installedManifestProjection(m *RegistryManifest) installedPluginJSON {
 		Description:      m.Description,
 		License:          m.License,
 		Repository:       m.Repository,
+		Homepage:         m.Homepage,
 		Tier:             m.Tier,
 		Tags:             m.Keywords,
 		Type:             m.Type,
@@ -1850,13 +1853,14 @@ func installedManifestProjection(m *RegistryManifest) installedPluginJSON {
 	}
 	if m.Capabilities != nil {
 		pj.Capabilities = &installedPluginCapabilities{
-			ModuleTypes:   m.Capabilities.ModuleTypes,
-			StepTypes:     m.Capabilities.StepTypes,
-			TriggerTypes:  m.Capabilities.TriggerTypes,
-			ResourceTypes: m.Capabilities.ResourceTypes,
-			IaCProvider:   m.Capabilities.IaCProvider,
-			CLICommands:   m.Capabilities.CLICommands,
-			BuildHooks:    m.Capabilities.BuildHooks,
+			ModuleTypes:      m.Capabilities.ModuleTypes,
+			StepTypes:        m.Capabilities.StepTypes,
+			TriggerTypes:     m.Capabilities.TriggerTypes,
+			ResourceTypes:    m.Capabilities.ResourceTypes,
+			IaCStateBackends: m.Capabilities.IaCStateBackends,
+			IaCProvider:      m.Capabilities.IaCProvider,
+			CLICommands:      m.Capabilities.CLICommands,
+			BuildHooks:       m.Capabilities.BuildHooks,
 		}
 	}
 	return pj
