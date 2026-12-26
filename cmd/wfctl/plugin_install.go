@@ -809,8 +809,7 @@ func runPluginUpdate(args []string) error {
 	// plugin's own repository (the "repository" field in plugin.json).
 	var localRepoURL string
 	if data, err := os.ReadFile(filepath.Join(pluginDir, "plugin.json")); err == nil {
-		var pj installedPluginJSON
-		if json.Unmarshal(data, &pj) == nil {
+		if pj, _, err := decodeInstalledPluginReadMetadata(data, pluginName); err == nil {
 			localRepoURL = pj.Repository
 		}
 	}
@@ -1053,8 +1052,8 @@ func runPluginInfo(args []string) error {
 		return fmt.Errorf("read manifest: %w", err)
 	}
 
-	var m installedPluginJSON
-	if err := json.Unmarshal(data, &m); err != nil {
+	m, declarationManifest, err := decodeInstalledPluginReadMetadata(data, pluginName)
+	if err != nil {
 		return fmt.Errorf("parse manifest: %w", err)
 	}
 
@@ -1086,6 +1085,23 @@ func runPluginInfo(args []string) error {
 		}
 		if m.Capabilities.IaCProvider != nil {
 			fmt.Printf("IaC Provider: %s\n", m.Capabilities.IaCProvider.Name)
+		}
+	}
+	if declarationManifest != nil {
+		if len(declarationManifest.ModuleTypes) > 0 {
+			fmt.Printf("Module Types: %s\n", strings.Join(declarationManifest.ModuleTypes, ", "))
+		}
+		if len(declarationManifest.StepTypes) > 0 {
+			fmt.Printf("Step Types:   %s\n", strings.Join(declarationManifest.StepTypes, ", "))
+		}
+		if len(declarationManifest.TriggerTypes) > 0 {
+			fmt.Printf("Trigger Types: %s\n", strings.Join(declarationManifest.TriggerTypes, ", "))
+		}
+		if declarationManifest.IaCProvider.Name != "" {
+			fmt.Printf("IaC Provider: %s\n", declarationManifest.IaCProvider.Name)
+		}
+		for _, declaration := range declarationManifest.Capabilities {
+			fmt.Printf("Capability:   %s (%s, priority %d)\n", declaration.Name, declaration.Role, declaration.Priority)
 		}
 	}
 	if len(m.Tags) > 0 {

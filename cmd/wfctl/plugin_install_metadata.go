@@ -132,6 +132,65 @@ func reconcileVerifiedInstalledManifest(path, pluginName string, manifest *Regis
 	return os.WriteFile(path, append(out, '\n'), 0640) //nolint:gosec // G306: plugin.json is user-owned output
 }
 
+// decodeInstalledPluginReadMetadata is for consumers of installed plugin.json,
+// not the catalog writer. The legacy object/absent/null forms retain the
+// existing typed projection. An archive declaration array is interpreted by
+// the same engine manifest decoder used to verify the installed plugin, rather
+// than being coerced into the unrelated catalog capabilities object.
+func decodeInstalledPluginReadMetadata(data []byte, requestedName string) (installedPluginJSON, *engineplugin.PluginManifest, error) {
+	raw, err := rawManifestObject(data)
+	if err != nil {
+		return installedPluginJSON{}, nil, err
+	}
+	key := manifestKey(raw, "capabilities")
+	if key != "" && bytes.HasPrefix(bytes.TrimSpace(raw[key]), []byte("[")) {
+		// Every declared relationship must be an unambiguous object. The
+		// engine's array decoder would otherwise silently accept null members
+		// and duplicate fields, producing blank or ambiguous display entries.
+		var members []json.RawMessage
+		if err := json.Unmarshal(raw[key], &members); err != nil {
+			return installedPluginJSON{}, nil, err
+		}
+		for _, member := range members {
+			if _, err := rawManifestObject(member); err != nil {
+				return installedPluginJSON{}, nil, fmt.Errorf("invalid capability declaration: %w", err)
+			}
+		}
+		// Shadow only the capabilities field; retain the existing typed checks
+		// for all other projection fields (including repository and setup data).
+		var projection struct {
+			installedPluginJSON
+			Capabilities json.RawMessage `json:"capabilities"`
+		}
+		if err := json.Unmarshal(data, &projection); err != nil {
+			return installedPluginJSON{}, nil, err
+		}
+		var manifest engineplugin.PluginManifest
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			return installedPluginJSON{}, nil, err
+		}
+		if err := manifest.Validate(); err != nil {
+			return installedPluginJSON{}, nil, fmt.Errorf("invalid installed declaration manifest: %w", err)
+		}
+		// The newly supported repository fallback must originate from this
+		// installed plugin, not an unrelated local declaration manifest.
+		if normalizePluginName(manifest.Name) != normalizePluginName(requestedName) {
+			return installedPluginJSON{}, nil, fmt.Errorf("installed declaration manifest name does not match requested plugin")
+		}
+		for _, declaration := range manifest.Capabilities {
+			if strings.TrimSpace(declaration.Name) == "" || strings.TrimSpace(declaration.Role) == "" {
+				return installedPluginJSON{}, nil, fmt.Errorf("capability declaration requires name and role")
+			}
+		}
+		return projection.installedPluginJSON, &manifest, nil
+	}
+	var projection installedPluginJSON
+	if err := json.Unmarshal(data, &projection); err != nil {
+		return installedPluginJSON{}, nil, err
+	}
+	return projection, nil, nil
+}
+
 type installedPluginIdentity struct {
 	Name, Version, Repository, Type, Description string
 }
