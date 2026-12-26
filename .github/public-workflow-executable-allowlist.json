@@ -48,38 +48,6 @@
     "rationale": "Exact paired collection/provenance helper; inert review inventory, not runtime authorization."
   },
   {
-    "path": "scripts/audit-cloud-symbols.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
-    "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
-    "path": "scripts/check-public-workflow-policy.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
-    "sha256": "add66fb0a04fa2891652b4f7f12c38c7765c93945e0333ab6302d6ba6e3f1a25",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
-    "path": "scripts/test-audit-cloud-symbols.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
-    "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
-    "path": "scripts/test-check-public-workflow-policy.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "a24abe93de506f9b6a0d794c179f823324f1f6d6bfd20dca784b8dbc700b6063",
-    "sha256": "18357d489174ee021c5a90e75d1108576f9aa0d2506b193acfa3e56f82593703",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
     "path": "scripts/release-tag-canary.sh",
     "workflowPath": ".github/workflows/release-tag-canary.yml",
     "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
@@ -92,7 +60,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   },
   {
@@ -100,7 +68,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "add66fb0a04fa2891652b4f7f12c38c7765c93945e0333ab6302d6ba6e3f1a25",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   },
   {
@@ -108,7 +76,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   },
   {
@@ -116,7 +84,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "18357d489174ee021c5a90e75d1108576f9aa0d2506b193acfa3e56f82593703",
-    "state": "staged",
+    "state": "active",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
   },
   {
@@ -124,7 +92,7 @@
     "workflowPath": ".github/workflows/ci.yml",
     "contextSHA256": "abdb8e97a222ab3002794efed739aae2033e42108a10547cb1577e3952d7ff6f",
     "sha256": "6f8df65d2873a6b9e4436a86e6c22e0adff02fed66949e2dff2eccacb94cbaa7",
-    "state": "staged",
+    "state": "active",
     "rationale": "Reviewed native socket-only PostgreSQL fixture and exact no-skip race receipt gate; no Docker, provider authentication, or shared database."
   },
   {
