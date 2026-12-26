@@ -119,14 +119,8 @@
   },
   {
     "path": ".github/workflows/release-tag-canary.yml",
-    "contextSHA256": "66a2c3bf771a9aca6927657110b389c6dcda837e181135c60c183d0912e1715e",
-    "state": "active",
-    "presence": "present"
-  },
-  {
-    "path": ".github/workflows/release-tag-canary.yml",
     "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
-    "state": "staged",
+    "state": "active",
     "presence": "present"
   },
   {
