@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/GoCodeAlone/modular"
@@ -23,10 +24,13 @@ type UserRecord struct {
 // PersistenceStore provides SQLite-backed persistence for workflow instances,
 // resources, and users.
 type PersistenceStore struct {
-	name          string
-	dbServiceName string
-	db            *sql.DB
-	encryptor     *FieldEncryptor
+	name            string
+	dbServiceName   string
+	db              *sql.DB
+	encryptor       *FieldEncryptor
+	authorityMu     sync.Mutex
+	authorityStrict bool
+	authorityFault  bool
 }
 
 // NewPersistenceStore creates a new PersistenceStore module.
@@ -54,7 +58,10 @@ func (p *PersistenceStore) Init(app modular.Application) error {
 	if err != nil {
 		return fmt.Errorf("persistence: failed to open database: %w", err)
 	}
-	p.db = db
+	p.SetDB(db)
+	if p.strictEnabled() {
+		return fmt.Errorf("cannot initialize strict workflow authority through legacy Init")
+	}
 
 	if err := p.migrate(); err != nil {
 		return fmt.Errorf("persistence: migration failed: %w", err)
@@ -156,6 +163,10 @@ func (p *PersistenceStore) migrate() error {
 		}
 	}
 
+	if err := p.ensureAuthoritySchema(); err != nil {
+		return err
+	}
+
 	// Idempotent migration: add metadata column to users if it doesn't exist
 	_, _ = p.db.Exec(`ALTER TABLE users ADD COLUMN metadata TEXT DEFAULT '{}'`)
 
@@ -172,11 +183,27 @@ func (p *PersistenceStore) Ping(ctx context.Context) error {
 
 // SetDB sets the underlying database connection directly (useful for testing).
 func (p *PersistenceStore) SetDB(db *sql.DB) {
+	p.authorityMu.Lock()
+	defer p.authorityMu.Unlock()
+	if p.authorityStrict || p.authorityFault {
+		if p.db != db {
+			p.authorityFault = true
+		}
+		return
+	}
 	p.db = db
 }
 
 // SetEncryptor sets a custom field encryptor (useful for testing).
 func (p *PersistenceStore) SetEncryptor(enc *FieldEncryptor) {
+	p.authorityMu.Lock()
+	defer p.authorityMu.Unlock()
+	if p.authorityStrict || p.authorityFault {
+		if p.encryptor != enc {
+			p.authorityFault = true
+		}
+		return
+	}
 	p.encryptor = enc
 }
 
@@ -220,13 +247,16 @@ func requireInstanceWrite(result sql.Result, err error) error {
 // SaveWorkflowInstance retains upsert compatibility for existing callers, but
 // a pending recovery hold forbids ordinary writes until explicitly reconciled.
 func (p *PersistenceStore) SaveWorkflowInstance(instance *WorkflowInstance) error {
+	if err := p.requireLegacyWorkflowAuthority(context.Background()); err != nil {
+		return err
+	}
 	values, err := p.workflowInstanceValues(instance)
 	if err != nil {
 		return err
 	}
 	result, err := p.db.Exec(`INSERT INTO workflow_instances (id, workflow_type, current_state, previous_state, data, start_time, last_updated, completed, error_msg)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
-		WHERE NOT EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND status='pending')
+		WHERE NOT EXISTS (SELECT 1 FROM workflow_authority) AND NOT EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND status='pending')
 		ON CONFLICT(id) DO UPDATE SET
 			workflow_type = excluded.workflow_type,
 			current_state = excluded.current_state,
@@ -241,13 +271,16 @@ func (p *PersistenceStore) SaveWorkflowInstance(instance *WorkflowInstance) erro
 // CreateWorkflowInstance inserts a new durable identity without rewriting an
 // existing row merely because an engine has not loaded it.
 func (p *PersistenceStore) CreateWorkflowInstance(instance *WorkflowInstance) error {
+	if err := p.requireLegacyWorkflowAuthority(context.Background()); err != nil {
+		return err
+	}
 	values, err := p.workflowInstanceValues(instance)
 	if err != nil {
 		return err
 	}
 	result, err := p.db.Exec(`INSERT INTO workflow_instances (id, workflow_type, current_state, previous_state, data, start_time, last_updated, completed, error_msg)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
-		WHERE NOT EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND status='pending')`, append(values, instance.ID)...)
+		WHERE NOT EXISTS (SELECT 1 FROM workflow_authority) AND NOT EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND status='pending')`, append(values, instance.ID)...)
 	return requireInstanceWrite(result, err)
 }
 
@@ -256,6 +289,9 @@ func (p *PersistenceStore) CreateWorkflowInstance(instance *WorkflowInstance) er
 // not reset. A completed replay of this revision is a no-op, and unknown
 // pending outcomes require reconciliation rather than automatic repeat.
 func (p *PersistenceStore) BeginWorkflowRecovery(ctx context.Context, source *WorkflowInstance) (bool, error) {
+	if err := p.requireLegacyWorkflowAuthority(ctx); err != nil {
+		return false, err
+	}
 	updated := source.LastUpdated.Format(time.RFC3339Nano)
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -265,6 +301,7 @@ func (p *PersistenceStore) BeginWorkflowRecovery(ctx context.Context, source *Wo
 	result, err := tx.ExecContext(ctx, `INSERT INTO workflow_recovery_holds (instance_id,workflow_type,current_state,previous_state,state_updated,status)
 		SELECT id,workflow_type,current_state,previous_state,last_updated,'pending'
 		FROM workflow_instances WHERE id=? AND workflow_type=? AND current_state=? AND previous_state=? AND last_updated=? AND completed=0
+ AND NOT EXISTS (SELECT 1 FROM workflow_authority)
 		ON CONFLICT(instance_id) DO UPDATE SET workflow_type=excluded.workflow_type,current_state=excluded.current_state,
 		previous_state=excluded.previous_state,state_updated=excluded.state_updated,status='pending'
 		WHERE workflow_recovery_holds.status='completed' AND workflow_recovery_holds.state_updated<>excluded.state_updated`,
@@ -277,6 +314,9 @@ func (p *PersistenceStore) BeginWorkflowRecovery(ctx context.Context, source *Wo
 		return false, err
 	}
 	if count == 0 {
+		if marked, err := strictMarker(ctx, tx); err != nil || marked {
+			return false, fmt.Errorf("legacy recovery authority unavailable")
+		}
 		var status string
 		err = tx.QueryRowContext(ctx, `SELECT status FROM workflow_recovery_holds
 			WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=?`,
@@ -299,9 +339,13 @@ func (p *PersistenceStore) BeginWorkflowRecovery(ctx context.Context, source *Wo
 // completed recovery revision. Both immediate and restarted continuation use
 // this fence; an unknown outgoing effect stays pending instead of re-firing.
 func (p *PersistenceStore) BeginWorkflowContinuation(ctx context.Context, source *WorkflowInstance) error {
+	if err := p.requireLegacyWorkflowAuthority(ctx); err != nil {
+		return err
+	}
 	updated := source.LastUpdated.Format(time.RFC3339Nano)
 	result, err := p.db.ExecContext(ctx, `UPDATE workflow_recovery_holds SET status='pending'
 		WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=? AND status='completed'
+ AND NOT EXISTS (SELECT 1 FROM workflow_authority)
 		AND EXISTS (SELECT 1 FROM workflow_instances WHERE id=? AND workflow_type=? AND current_state=? AND previous_state=? AND last_updated=? AND completed=0)`,
 		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated,
 		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated)
@@ -312,6 +356,9 @@ func (p *PersistenceStore) BeginWorkflowContinuation(ctx context.Context, source
 // this claim atomically. The completed marker remains to prevent replay after
 // a lost acknowledgement of this exact completion.
 func (p *PersistenceStore) FinishWorkflowRecovery(ctx context.Context, source, next *WorkflowInstance) error {
+	if err := p.requireLegacyWorkflowAuthority(ctx); err != nil {
+		return err
+	}
 	values, err := p.workflowInstanceValues(next)
 	if err != nil {
 		return err
@@ -324,6 +371,7 @@ func (p *PersistenceStore) FinishWorkflowRecovery(ctx context.Context, source, n
 	defer func() { _ = tx.Rollback() }()
 	result, err := tx.ExecContext(ctx, `UPDATE workflow_instances SET current_state=?,previous_state=?,data=?,last_updated=?,completed=?,error_msg=?
 		WHERE id=? AND workflow_type=? AND current_state=? AND previous_state=? AND last_updated=?
+ AND NOT EXISTS (SELECT 1 FROM workflow_authority)
 		AND EXISTS (SELECT 1 FROM workflow_recovery_holds WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=? AND status='pending')`,
 		values[2], values[3], values[4], values[6], values[7], values[8],
 		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated,
@@ -332,7 +380,7 @@ func (p *PersistenceStore) FinishWorkflowRecovery(ctx context.Context, source, n
 		return err
 	}
 	result, err = tx.ExecContext(ctx, `UPDATE workflow_recovery_holds SET current_state=?,previous_state=?,state_updated=?,status='completed'
-		WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=? AND status='pending'`,
+		WHERE instance_id=? AND workflow_type=? AND current_state=? AND previous_state=? AND state_updated=? AND status='pending' AND NOT EXISTS (SELECT 1 FROM workflow_authority)`,
 		next.CurrentState, next.PreviousState, next.LastUpdated.Format(time.RFC3339Nano),
 		source.ID, source.WorkflowType, source.CurrentState, source.PreviousState, updated)
 	if err := requireInstanceWrite(result, err); err != nil {
@@ -341,8 +389,17 @@ func (p *PersistenceStore) FinishWorkflowRecovery(ctx context.Context, source, n
 	return tx.Commit()
 }
 
+// LoadPendingWorkflowRecoveryIDs is the legacy recovery reader; marked or unknown authority must use the strict engine snapshot path.
 func (p *PersistenceStore) LoadPendingWorkflowRecoveryIDs() ([]string, error) {
-	rows, err := p.db.Query(`SELECT instance_id FROM workflow_recovery_holds WHERE status='pending'`)
+	p.authorityMu.Lock()
+	defer p.authorityMu.Unlock()
+	ctx := context.Background()
+	tx, err := p.beginLegacyWorkflowRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT instance_id FROM workflow_recovery_holds WHERE status='pending'`)
 	if err != nil {
 		return nil, err
 	}
@@ -355,12 +412,30 @@ func (p *PersistenceStore) LoadPendingWorkflowRecoveryIDs() ([]string, error) {
 		}
 		ids = append(ids, id)
 	}
-	return ids, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("legacy recovery readback: %w", err)
+	}
+	return ids, nil
 }
 
-// LoadWorkflowInstances loads all instances for a given workflow type.
+// LoadWorkflowInstances loads legacy instances for a given workflow type.
+// Marked or unknown authority is refused, including explicitly enrolled stores.
 func (p *PersistenceStore) LoadWorkflowInstances(workflowType string) ([]*WorkflowInstance, error) {
-	rows, err := p.db.Query(
+	p.authorityMu.Lock()
+	defer p.authorityMu.Unlock()
+	ctx := context.Background()
+	tx, err := p.beginLegacyWorkflowRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx,
 		`SELECT id, workflow_type, current_state, previous_state, data, start_time, last_updated, completed, error_msg
 		FROM workflow_instances WHERE workflow_type = ?`, workflowType)
 	if err != nil {
@@ -386,7 +461,16 @@ func (p *PersistenceStore) LoadWorkflowInstances(workflowType string) ([]*Workfl
 
 		instances = append(instances, inst)
 	}
-	return instances, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("legacy workflow readback: %w", err)
+	}
+	return instances, nil
 }
 
 func scanWorkflowInstance(rows *sql.Rows) (*WorkflowInstance, error) {

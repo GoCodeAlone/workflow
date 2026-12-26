@@ -87,23 +87,27 @@ type StateMachineDefinition struct {
 
 // StateMachineEngine implements a workflow state machine engine
 type StateMachineEngine struct {
-	name              string
-	namespace         ModuleNamespaceProvider
-	definitions       map[string]*StateMachineDefinition
-	instances         map[string]*WorkflowInstance
-	instancesByType   map[string][]string // workflowType -> []instanceID
-	transitionHandler TransitionHandler
-	transitioning     map[string]bool // in-process reservation; guarded by mutex
-	uncertain         map[string]bool // persistence outcome requires readback/restart
-	unresolvedCount   atomic.Int64
-	stopping          atomic.Bool
-	lifecycleMu       sync.Mutex // admission and waitgroup ownership, independent of database writer
-	shutdownDone      chan struct{}
-	mutex             sync.RWMutex
-	persistence       *PersistenceStore // optional write-through backend
-	wg                sync.WaitGroup    // tracks in-flight goroutines
-	maxInstances      int               // maximum concurrent workflow instances
-	instanceTTL       time.Duration     // TTL for idle workflow instances
+	name               string
+	namespace          ModuleNamespaceProvider
+	definitions        map[string]*StateMachineDefinition
+	instances          map[string]*WorkflowInstance
+	instancesByType    map[string][]string // workflowType -> []instanceID
+	transitionHandler  TransitionHandler
+	transitioning      map[string]bool // in-process reservation; guarded by mutex
+	uncertain          map[string]bool // persistence outcome requires readback/restart
+	unresolvedCount    atomic.Int64
+	stopping           atomic.Bool
+	lifecycleMu        sync.Mutex // admission and waitgroup ownership, independent of database writer
+	shutdownDone       chan struct{}
+	mutex              sync.RWMutex
+	persistence        *PersistenceStore // optional write-through backend
+	authorityStore     *PersistenceStore
+	authorityFault     bool
+	authorityGraphs    map[string]string
+	authorityRevisions map[string]int64
+	wg                 sync.WaitGroup // tracks in-flight goroutines
+	maxInstances       int            // maximum concurrent workflow instances
+	instanceTTL        time.Duration  // TTL for idle workflow instances
 }
 
 // NewStateMachineEngine creates a new state machine engine
@@ -200,6 +204,20 @@ func (e *StateMachineEngine) Stop(ctx context.Context) error {
 func (e *StateMachineEngine) SetPersistence(ps *PersistenceStore) {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
+	if e.persistence == ps {
+		return
+	}
+	if e.authorityStore != nil || (e.persistence != nil && e.persistence.strictEnabled()) {
+		e.authorityFault = true
+		return
+	}
+	// A marked legacy attachment cannot be detached to regain memory-only admission.
+	if e.persistence != nil {
+		if _, err := e.persistence.authorityMode(context.Background()); err != nil {
+			e.authorityFault = true
+			return
+		}
+	}
 	e.persistence = ps
 }
 
@@ -281,6 +299,13 @@ func (e *StateMachineEngine) LoadAllPersistedInstances() error {
 	if len(e.uncertain) > 0 {
 		return fmt.Errorf("state machine has unresolved persistence outcomes; fresh reconciliation required")
 	}
+	strict, err := e.strictModeLocked(context.Background())
+	if err != nil {
+		return err
+	}
+	if strict {
+		return e.strictLoadLocked(context.Background())
+	}
 	if e.persistence == nil {
 		return nil
 	}
@@ -333,11 +358,19 @@ func (e *StateMachineEngine) GetOrphanedInstances() []*WorkflowInstance {
 		def, ok := e.definitions[inst.WorkflowType]
 		if !ok {
 			// No definition at all — consider it orphaned
-			orphaned = append(orphaned, inst)
+			snapshot, err := e.authorityReadCopyLocked(inst)
+			if err != nil {
+				return nil
+			}
+			orphaned = append(orphaned, snapshot)
 			continue
 		}
 		if _, stateExists := def.States[inst.CurrentState]; !stateExists {
-			orphaned = append(orphaned, inst)
+			snapshot, err := e.authorityReadCopyLocked(inst)
+			if err != nil {
+				return nil
+			}
+			orphaned = append(orphaned, snapshot)
 		}
 	}
 	return orphaned
@@ -364,6 +397,15 @@ func (e *StateMachineEngine) RecoverProcessingInstancesWithError(ctx context.Con
 		return 0, err
 	}
 	defer e.wg.Done()
+	e.mutex.Lock()
+	strict, modeErr := e.strictModeLocked(ctx)
+	e.mutex.Unlock()
+	if modeErr != nil {
+		return 0, modeErr
+	}
+	if strict {
+		return 0, fmt.Errorf("strict workflow recovery is not qualified")
+	}
 	stateSet := make(map[string]bool, len(processingStates))
 	for _, state := range processingStates {
 		stateSet[state] = true
@@ -428,6 +470,13 @@ func (e *StateMachineEngine) RecoverProcessingInstancesWithError(ctx context.Con
 			// never rewinds canonical processing state. Establish a durable
 			// pending claim before any external hook; a failed or uncertain
 			// replay remains held across restart.
+			strict, modeErr := e.strictModeLocked(ctx)
+			if modeErr != nil {
+				return modeErr
+			}
+			if strict {
+				return fmt.Errorf("strict workflow recovery is not qualified")
+			}
 			if e.persistence != nil {
 				claimed, err := e.persistence.BeginWorkflowRecovery(ctx, inst)
 				if err != nil {
@@ -500,6 +549,13 @@ func (e *StateMachineEngine) RegisterDefinition(def *StateMachineDefinition) err
 			return fmt.Errorf("workflow definition %q has a transition in progress", def.Name)
 		}
 	}
+	strict, err := e.strictModeLocked(context.Background())
+	if err != nil {
+		return err
+	}
+	if strict {
+		return e.strictRegisterLocked(context.Background(), def)
+	}
 	// Snapshot the definition topology; caller-owned pointers cannot mutate
 	// active edges or terminality after registration.
 	copied := *def
@@ -569,6 +625,13 @@ func (e *StateMachineEngine) CreateWorkflow(
 		return nil, fmt.Errorf("maximum concurrent instances (%d) reached", e.maxInstances)
 	}
 
+	strict, err := e.strictModeLocked(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	if strict {
+		return e.strictCreateLocked(context.Background(), workflowType, id, def, initialData)
+	}
 	now := time.Now()
 	instance := &WorkflowInstance{
 		ID: id, WorkflowType: workflowType, CurrentState: def.InitialState,
@@ -596,9 +659,7 @@ func (e *StateMachineEngine) GetInstanceSnapshot(id string) (*WorkflowInstance, 
 	if !ok {
 		return nil, fmt.Errorf("workflow instance %q not found", id)
 	}
-	snapshot := *inst
-	snapshot.Data = maps.Clone(inst.Data)
-	return &snapshot, nil
+	return e.authoritySnapshotLocked(inst)
 }
 
 func (e *StateMachineEngine) GetAllInstancesSnapshot() ([]*WorkflowInstance, error) {
@@ -606,9 +667,11 @@ func (e *StateMachineEngine) GetAllInstancesSnapshot() ([]*WorkflowInstance, err
 	defer e.mutex.RUnlock()
 	instances := make([]*WorkflowInstance, 0, len(e.instances))
 	for _, inst := range e.instances {
-		snapshot := *inst
-		snapshot.Data = maps.Clone(inst.Data)
-		instances = append(instances, &snapshot)
+		snapshot, err := e.authoritySnapshotLocked(inst)
+		if err != nil {
+			return nil, err
+		}
+		instances = append(instances, snapshot)
 	}
 	return instances, nil
 }
@@ -623,7 +686,7 @@ func (e *StateMachineEngine) GetInstance(id string) (*WorkflowInstance, error) {
 		return nil, fmt.Errorf("workflow instance with ID '%s' not found", id)
 	}
 
-	return instance, nil
+	return e.authorityReadCopyLocked(instance)
 }
 
 // GetInstancesByType retrieves workflow instances by type
@@ -639,7 +702,11 @@ func (e *StateMachineEngine) GetInstancesByType(workflowType string) ([]*Workflo
 	instances := make([]*WorkflowInstance, 0, len(ids))
 	for _, id := range ids {
 		if instance, ok := e.instances[id]; ok {
-			instances = append(instances, instance)
+			snapshot, err := e.authorityReadCopyLocked(instance)
+			if err != nil {
+				return nil, err
+			}
+			instances = append(instances, snapshot)
 		}
 	}
 
@@ -660,6 +727,13 @@ func (e *StateMachineEngine) TriggerTransition(
 	defer e.wg.Done()
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
+	strict, err := e.strictModeLocked(ctx)
+	if err != nil {
+		return err
+	}
+	if strict {
+		return e.strictTriggerLocked(ctx, workflowID, transitionName, data)
+	}
 	return e.triggerTransitionLocked(ctx, workflowID, transitionName, data, transitionOrdinary)
 }
 
@@ -675,6 +749,13 @@ const (
 // completed recovery receipt, not the already acknowledged predecessor. The
 // captured instance/definition/version is rechecked before the durable claim.
 func (e *StateMachineEngine) resumeCompletedRecoveryLocked(ctx context.Context, source *WorkflowInstance, def *StateMachineDefinition, updated time.Time) (bool, error) {
+	strict, err := e.strictModeLocked(ctx)
+	if err != nil {
+		return false, err
+	}
+	if strict {
+		return false, fmt.Errorf("strict recovery continuation is not qualified")
+	}
 	if e.instances[source.ID] != source || source.Completed || e.transitioning[source.ID] ||
 		!source.LastUpdated.Equal(updated) || e.definitions[source.WorkflowType] != def {
 		return false, nil
@@ -712,6 +793,13 @@ func (e *StateMachineEngine) resumeCompletedRecoveryLocked(ctx context.Context, 
 }
 
 func (e *StateMachineEngine) triggerTransitionLocked(ctx context.Context, workflowID, transitionName string, data map[string]any, mode stateTransitionMode) error {
+	strict, err := e.strictModeLocked(ctx)
+	if err != nil {
+		return err
+	}
+	if strict {
+		return fmt.Errorf("legacy transition refused by strict authority")
+	}
 	recovery := mode == transitionRecovery
 	claimed := mode != transitionOrdinary
 	if e.uncertain[workflowID] && !claimed {
@@ -1003,7 +1091,11 @@ func (e *StateMachineEngine) GetAllInstances() ([]*WorkflowInstance, error) {
 	// Create a slice with all instances
 	instances := make([]*WorkflowInstance, 0, len(e.instances))
 	for _, instance := range e.instances {
-		instances = append(instances, instance)
+		snapshot, err := e.authorityReadCopyLocked(instance)
+		if err != nil {
+			return nil, err
+		}
+		instances = append(instances, snapshot)
 	}
 
 	return instances, nil
