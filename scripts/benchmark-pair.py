@@ -8,6 +8,7 @@ against malicious repository code. Only reviewed sources belong in this lane.
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -20,7 +21,8 @@ import time
 
 SHA = re.compile(r"[0-9a-f]{40}")
 INPUTS = ("go.mod", "go.sum", "ui/package-lock.json")
-BENCHMARK = ["go", "test", "-bench=.", "-benchmem", "-count=6", "-run=^$", "-timeout=30m", "./..."]
+ROUND_COUNT = 6
+BENCHMARK = ["go", "test", "-bench=.", "-benchmem", "-count=1", "-run=^$", "-timeout=30m", "./..."]
 LISTING = ["go", "test", "-list=^Benchmark", "./..."]
 SONIC = "github.com/bytedance/sonic"
 # Filename-to-mode semantics were reviewed against these exact module bytes.
@@ -173,6 +175,108 @@ def listing_roots(text):
     return roots
 
 
+def round_schedule(expected):
+    """Equal rank and three first-side turns each; immutable seed, not attempt."""
+    seed = hashlib.sha256((expected["base"] + ":" + expected["head"]).encode()).digest()[0]
+    first = ("base", "candidate") if seed % 2 == 0 else ("candidate", "base")
+    return [first if number % 2 == 0 else first[::-1] for number in range(ROUND_COUNT)]
+
+
+def measurement_series(text, roots):
+    """Validate one exact sample per series in this individual invocation.
+    The unchanged workflow AWK verifies the complete six-sample exports again.
+    """
+    demand(text.endswith("\n"), "incomplete round output")
+    keys = ["goos", "goarch", "pkg", "cpu"]
+    fields, series, observed, packages = {}, set(), set(), set()
+    number = re.compile(r"[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?")
+    ok = re.compile(r"ok\s+(\S+)\s+(?:[0-9]+(?:[.][0-9]+)?s|\(cached\))(?:\s+\[no tests to run\])?")
+    pending = False
+    passed = False
+    def complete_config():
+        return list(fields) == keys or (list(fields) == keys[:3] and fields["goos"] == "linux" and fields["goarch"] == "arm64")
+    for raw in text.splitlines():
+        line = raw.strip()
+        demand(not any(ord(c) < 32 and c != "\t" for c in raw), "round output contains control characters")
+        if match := re.fullmatch(r"(goos|goarch|pkg|cpu): (.+)", line):
+            key, value = match.groups()
+            if key == "goos":
+                demand(not fields, "prior benchmark package did not complete")
+                pending = False
+                passed = False
+            demand(len(fields) < len(keys) and key == keys[len(fields)], "missing or out-of-order round configuration")
+            fields[key] = value
+        elif line.startswith("Benchmark"):
+            demand(complete_config() and not passed, "missing round configuration or sample after PASS")
+            parts = line.split()
+            demand(len(parts) >= 8 and len(parts) % 2 == 0 and re.fullmatch(r"[0-9]+", parts[1]) and 0 < int(parts[1]), "invalid round measurement")
+            name = parts[0]
+            root = re.sub(r"-[0-9]+$", "", name).split("/", 1)[0]
+            root_key = (fields["pkg"], root)
+            demand(root_key in roots, "unexpected round benchmark root")
+            observed.add(root_key)
+            units = set()
+            for value, unit in zip(parts[2::2], parts[3::2]):
+                demand(number.fullmatch(value) and math.isfinite(float(value)) and unit not in units, "invalid or duplicate round measurement")
+                demand(unit != "ns/op" or float(value) > 0, "zero round time measurement")
+                units.add(unit)
+                key = (fields["goos"], fields["goarch"], fields["pkg"], fields.get("cpu", ""), name, unit)
+                demand(key not in series, "duplicate sample in one round")
+                series.add(key)
+            demand({"ns/op", "B/op", "allocs/op"} <= units, "missing round memory/time measurements")
+            pending = True
+        elif line == "PASS":
+            demand(not passed, "duplicate round PASS")
+            passed = True
+        elif match := ok.fullmatch(line):
+            pkg = match[1]
+            demand(pkg not in packages, "duplicate package result in one round")
+            packages.add(pkg)
+            if fields:
+                demand(pending and passed and pkg == fields["pkg"], "round benchmark package did not pass")
+                fields = {}
+            pending = False
+            passed = False
+        else:
+            demand(line == "" or (not fields and re.fullmatch(r"\?\s+\S+\s+\[no test files\]", line)), "unsupported round diagnostic")
+    demand(not fields and not pending and not passed and observed == set(roots) and series, "incomplete or unexpected round coverage")
+    return series
+
+
+def validate_rounds(expected, rounds):
+    wanted = [(number, side) for number, order in enumerate(round_schedule(expected), 1) for side in order]
+    demand(len(rounds) == len(wanted), "missing or extra measurement rounds")
+    previous = 0
+    common = rounds[0]["series"]
+    demand(common, "empty round series")
+    for record, identity in zip(rounds, wanted):
+        demand((record["round"], record["side"]) == identity, "round order or identity drift")
+        start, end = record["startedMonotonicNs"], record["endedMonotonicNs"]
+        demand(type(start) is int and type(end) is int and 0 < start and previous <= start < end, "round measurement time overlap or reversal")
+        demand(record["series"] == common, "round series configuration or coverage changed")
+        previous = end
+
+
+def read_round(side_output, name, roots):
+    receipt_file = side_output / (name + ".receipt.json")
+    receipt_bytes = receipt_file.read_bytes()
+    receipt = json.loads(receipt_bytes)
+    demand(receipt.get("command") == BENCHMARK and receipt.get("complete") is True and receipt.get("ownedProcessGroupEmpty") is True and type(receipt.get("exitCode")) is int and receipt["exitCode"] == 0, "round command incomplete or changed")
+    raw = {}
+    for suffix in (".stdout", ".stderr"):
+        file = name + suffix
+        raw[file] = (side_output / file).read_bytes()
+    demand(receipt.get("files") == {file: digest(value) for file, value in raw.items()} and
+           receipt.get("fileSizes") == {file: len(value) for file, value in raw.items()}, "round receipt file identity mismatch")
+    demand(not raw[name + ".stderr"], "round diagnostics require review")
+    stdout = raw[name + ".stdout"]
+    return stdout, {"startedMonotonicNs": receipt["startedMonotonicNs"],
+                    "endedMonotonicNs": receipt["endedMonotonicNs"],
+                    "series": [list(key) for key in sorted(measurement_series(stdout.decode("utf-8"), roots))],
+                    "receiptSHA256": digest(receipt_bytes), "stdoutSHA256": digest(stdout),
+                    "stdoutBytes": len(stdout)}
+
+
 def validate_pair(sides):
     base, candidate = sides["base"], sides["candidate"]
     demand(base["host"] == candidate["host"], "host/CPU identity mismatch")
@@ -192,7 +296,8 @@ def validate_pair(sides):
 def phase(command, directory, environment, output, name, seconds):
     stdout, stderr = output / (name + ".stdout"), output / (name + ".stderr")
     started = time.time()
-    receipt = {"command": command, "timeoutSeconds": seconds, "startedUnix": started, "complete": False}
+    receipt = {"command": command, "timeoutSeconds": seconds, "startedUnix": started,
+               "startedMonotonicNs": time.monotonic_ns(), "complete": False}
     try:
         with stdout.open("xb") as out, stderr.open("xb") as err:
             process = subprocess.Popen(command, cwd=directory, env=environment, stdout=out, stderr=err, start_new_session=True)
@@ -208,12 +313,66 @@ def phase(command, directory, environment, output, name, seconds):
                 raise ValueError("phase timed out: " + name)
         receipt["exitCode"] = status
         demand(status == 0, "phase failed: " + name)
+        # start_new_session gave this phase its own group. Signal zero is an
+        # observation only, not a kill; refuse any known/unknown retained group.
+        # Detached descendants can escape this observation; it is not a
+        # complete process-tree or malicious-code isolation claim.
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            receipt["ownedProcessGroupEmpty"] = True
+        except OSError as error:
+            raise ValueError("phase process-group quiescence unknown: " + name) from error
+        else:
+            raise ValueError("phase process group still exists: " + name)
         receipt["complete"] = True
         return stdout.read_text(encoding="utf-8")
     finally:
         receipt["endedUnix"] = time.time()
+        receipt["endedMonotonicNs"] = time.monotonic_ns()
+        receipt["fileSizes"] = {file.name: file.stat().st_size for file in (stdout, stderr) if file.exists()}
         receipt["files"] = {file.name: digest(file.read_bytes()) for file in (stdout, stderr) if file.exists()}
         save_json(output / (name + ".receipt.json"), receipt)
+
+
+def expected_cache_root(environment, expected):
+    temp = Path(environment["RUNNER_TEMP"])
+    demand(temp.is_absolute(), "runner temp must be absolute")
+    try:
+        demand(temp.is_dir() and not temp.is_symlink() and temp.resolve(strict=True) == temp,
+               "runner temp path is not canonical")
+    except OSError as error:
+        raise ValueError("runner temp identity unavailable") from error
+    return temp / ("benchmark-pair-" + expected["run_id"] + "-" + expected["run_attempt"])
+
+
+def cache_identity(cache):
+    """Cooperating same-job cache custody, not a sandbox against hostile code."""
+    paths = [cache.parent, cache]
+    for side in ("base", "candidate"):
+        root = cache / side
+        paths.extend([root, *(root / leaf for leaf in ("build", "modules", "gopath"))])
+    identities = {}
+    seen = set()
+    for path in paths:
+        try:
+            demand(path.is_dir() and not path.is_symlink() and path.resolve(strict=True) == path,
+                   "cache directory missing or noncanonical")
+            info = path.stat()
+        except OSError as error:
+            raise ValueError("cache identity unavailable") from error
+        key = (info.st_dev, info.st_ino)
+        demand(key not in seen, "cache directories alias")
+        seen.add(key)
+        identities[str(path.relative_to(cache.parent))] = list(key)
+    return identities
+
+
+def verify_cache(environment, expected, receipt):
+    cache = expected_cache_root(environment, expected)
+    demand(receipt.get("cacheRoot") == str(cache), "prepared cache root differs from exact run identity")
+    demand(receipt.get("cacheIdentity") == cache_identity(cache), "prepared cache directory identity changed")
+    return cache
 
 
 def prepare(workspace, environment):
@@ -229,8 +388,8 @@ def prepare(workspace, environment):
     demand(identities["head"]["sha"] == expected["head"], "head object identity mismatch")
     output = workspace / "benchmark-pair"
     output.mkdir()  # Refuse prior results: neither measurements nor receipts are cached.
-    cache = Path(environment["RUNNER_TEMP"]) / ("benchmark-pair-" + expected["run_id"] + "-" + expected["run_attempt"])
-    demand(cache.is_absolute() and not cache.exists(), "cache root must be new and absolute")
+    cache = expected_cache_root(environment, expected)
+    demand(not cache.exists() and not cache.is_symlink(), "cache root must be new and absolute")
     cache.mkdir()
     receipt = {"expected": expected, "identities": identities, "cacheRoot": str(cache), "inputs": {},
                "collectorSHA256": digest((directories["candidate"] / "scripts/benchmark-pair.py").read_bytes()),
@@ -238,11 +397,14 @@ def prepare(workspace, environment):
     for side, directory in directories.items():
         (output / side).mkdir()
         (cache / side).mkdir()
+        for leaf in ("build", "modules", "gopath"):
+            (cache / side / leaf).mkdir()
         receipt["inputs"][side] = input_hashes(directory)
         for name in INPUTS:
             target = output / side / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((directory / name).read_bytes())
+    receipt["cacheIdentity"] = cache_identity(cache)
     save_json(output / "prepared.json", receipt)
 
 
@@ -251,20 +413,23 @@ def measure(workspace, environment):
     receipt = read_json(output / "prepared.json")
     expected = expected_identity(environment)
     demand(receipt["expected"] == expected, "run metadata drift")
+    cache_root = verify_cache(environment, expected, receipt)
     identities = {side: commit_identity(workspace / side) for side in ("base", "candidate")}
     bind(expected, identities["base"], identities["candidate"])
     identities["head"] = commit_identity(workspace / "candidate", expected["head"])
     demand(identities == receipt["identities"], "checkout identity changed after preparation")
     demand(digest((workspace / "candidate/scripts/benchmark-pair.py").read_bytes()) == receipt["collectorSHA256"], "collector changed after preparation")
     demand(digest((workspace / "candidate/.github/workflows/benchmark.yml").read_bytes()) == receipt["workflowSHA256"], "workflow changed after preparation")
-    sides = {}
+    sides, environments = {}, {}
     for side in ("base", "candidate"):
         directory, side_output = workspace / side, output / side
         source_clean(directory)
         demand(input_hashes(directory) == receipt["inputs"][side], "module or UI lockfile changed")
-        cache = Path(receipt["cacheRoot"]) / side
+        verify_cache(environment, expected, receipt)
+        cache = cache_root / side
         env = dict(environment, GOWORK="off", GOENV="off", GOTOOLCHAIN="local", GOFLAGS="-mod=readonly", LC_ALL="C",
                    GOCACHE=str(cache / "build"), GOMODCACHE=str(cache / "modules"), GOPATH=str(cache / "gopath"))
+        environments[side] = env
         before, raw = host_identity()
         (side_output / "cpu-before.txt").write_bytes(raw)
         compiler = phase(["go", "version"], directory, env, side_output, "compiler", 30).strip()
@@ -279,19 +444,69 @@ def measure(workspace, environment):
         selection = streams(phase(["go", "list", "-json", SONIC, SONIC + "/ast"], directory, env, side_output, "serializer", 120))
         mode = serializer_mode(selection)
         listing = phase(LISTING, directory, env, side_output, "listing", 600)
-        phase(BENCHMARK, directory, env, side_output, "measurement", 1860)
         after, raw = host_identity()
-        (side_output / "cpu-after.txt").write_bytes(raw)
-        demand(before == after, "host identity changed during measurement")
+        (side_output / "cpu-prewarm-after.txt").write_bytes(raw)
+        demand(before == after, "host identity changed during prewarm")
+        verify_cache(environment, expected, receipt)
         source_clean(directory)
-        demand(commit_identity(directory) == identities[side], "commit identity changed during measurement")
-        demand(input_hashes(directory) == receipt["inputs"][side], "module or lockfile changed during measurement")
+        demand(commit_identity(directory) == identities[side], "commit identity changed during prewarm")
+        demand(input_hashes(directory) == receipt["inputs"][side], "module or lockfile changed during prewarm")
         sides[side] = {"host": before, "compiler": compiler, "goEnv": config, "serializer": mode,
-                       "roots": sorted(listing_roots(listing)), "complete": True, "sourceCleanBeforeAndAfter": True,
-                       "listingStderr": (side_output / "listing.stderr").stat().st_size,
-                       "measurementStderr": (side_output / "measurement.stderr").stat().st_size}
+                       "roots": sorted(listing_roots(listing)), "complete": False, "sourceCleanBeforeAndAfter": True,
+                       "listingStderr": (side_output / "listing.stderr").stat().st_size}
+    demand(sides["base"]["host"] == sides["candidate"]["host"] and
+           sides["base"]["roots"] == sides["candidate"]["roots"], "paired prewarm identity or coverage differs")
+    demand(not any(data["listingStderr"] for data in sides.values()), "raw listing diagnostics require review")
+    # Each side's listing invocation has completed before any timed benchmark.
+    rounds = []
+    for number, order in enumerate(round_schedule(expected), 1):
+        for side in order:
+            directory, side_output = workspace / side, output / side
+            name = f"measurement-round-{number:02d}"
+            verify_cache(environment, expected, receipt)
+            source_clean(directory)
+            demand(commit_identity(directory) == identities[side] and input_hashes(directory) == receipt["inputs"][side],
+                   "source or input changed before measurement round")
+            before, raw = host_identity()
+            demand(before == sides[side]["host"], "host identity changed before round")
+            (side_output / (name + ".cpu-before.txt")).write_bytes(raw)
+            phase(BENCHMARK, directory, environments[side], side_output, name, 1860)
+            after, raw = host_identity()
+            (side_output / (name + ".cpu-after.txt")).write_bytes(raw)
+            demand(before == after, "host identity changed during round")
+            verify_cache(environment, expected, receipt)
+            source_clean(directory)
+            demand(commit_identity(directory) == identities[side] and input_hashes(directory) == receipt["inputs"][side],
+                   "source or input changed after measurement round")
+            _, record = read_round(side_output, name, sides[side]["roots"])
+            record.update(round=number, side=side, identity=identities[side], cacheRoot=str(cache_root / side))
+            rounds.append(record)
+    validate_rounds(expected, rounds)
+    verify_cache(environment, expected, receipt)
+    for side in ("base", "candidate"):
+        side_output = output / side
+        selected = [record for record in rounds if record["side"] == side]
+        aggregate = bytearray()
+        for record in selected:
+            name = f'measurement-round-{record["round"]:02d}'
+            raw, current = read_round(side_output, name, sides[side]["roots"])
+            demand(all(record[key] == value for key, value in current.items()), "round receipt changed before aggregation")
+            aggregate.extend(raw)
+        (side_output / "measurement.stdout").write_bytes(aggregate)
+        (side_output / "measurement.stderr").write_bytes(b"")
+        # This is an aggregate receipt, explicitly not a single process invocation.
+        save_json(side_output / "measurement.receipt.json", {"complete": True, "kind": "ordered-round-aggregate",
+                  "rounds": [record["receiptSHA256"] for record in selected],
+                  "files": {"measurement.stdout": digest(aggregate), "measurement.stderr": digest(b"")},
+                  "fileSizes": {"measurement.stdout": len(aggregate), "measurement.stderr": 0}})
+        after, raw = host_identity()
+        demand(after == sides[side]["host"], "host identity changed before aggregate export")
+        (side_output / "cpu-after.txt").write_bytes(raw)
+        sides[side].update(complete=True, measurementStderr=0)
         save_json(side_output / "summary.json", sides[side])
+
     validate_pair(sides)
+    verify_cache(environment, expected, receipt)
     exports = {"benchmark-list.txt": output / "candidate/listing.stdout",
                "benchmark-results.txt": output / "candidate/measurement.stdout",
                "baseline-bench.txt": output / "base/measurement.stdout"}
@@ -299,7 +514,10 @@ def measure(workspace, environment):
         with (workspace / name).open("xb") as target:
             target.write(source.read_bytes())
     save_json(output / "pair.json", {"status": "inputs-complete-not-performance-verdict", "expected": expected,
-                                    "identities": identities, "sides": sides,
+                                    "identities": identities, "sides": sides, "rounds": rounds,
+                                    "methodology": "balanced-pairs-v1",
+                                    "processGroupEvidence": "leader wait and signal-zero group absence; detached descendants not covered",
+                                    "cacheIdentity": receipt["cacheIdentity"],
                                     "exports": {name: digest(source.read_bytes()) for name, source in exports.items()}})
 
 
