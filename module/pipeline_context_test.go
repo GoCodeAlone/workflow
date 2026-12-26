@@ -1,6 +1,9 @@
 package module
 
-import "testing"
+import (
+	"log/slog"
+	"testing"
+)
 
 func TestNewPipelineContext_InitialState(t *testing.T) {
 	triggerData := map[string]any{
@@ -178,5 +181,60 @@ func TestPipelineContext_MergeStepOutput_IsolatesFromOriginal(t *testing.T) {
 
 	if pc.StepOutputs["step1"]["key"] != "original" {
 		t.Errorf("StepOutputs was mutated by changing original output map")
+	}
+}
+
+// Preserve the execution policy through every real iteration constructor;
+// copying data is intentionally still the owning step's responsibility.
+func TestIterationChildContextPreservesTemplatePolicy(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	for _, policy := range []struct {
+		name   string
+		strict bool
+		logger *slog.Logger
+	}{
+		{"strict-with-logger", true, logger},
+		{"warning-with-logger", false, logger},
+		{"strict-nil-logger", true, nil},
+		{"default-policy", false, nil},
+	} {
+		t.Run(policy.name, func(t *testing.T) {
+			parent := NewPipelineContext(map[string]any{"value": "parent"}, nil)
+			parent.StrictTemplates = policy.strict
+			parent.Logger = policy.logger
+			foreach := &ForEachStep{itemKey: "item", indexKey: "index"}
+			while := &WhileStep{iterationVar: "iteration"}
+			for _, ctor := range []struct {
+				name     string
+				newChild func(*PipelineContext) *PipelineContext
+			}{
+				{"foreach", func(p *PipelineContext) *PipelineContext { return foreach.buildChildContext(p, "child", 0) }},
+				{"parallel", buildParallelChildContext},
+				{"while", func(p *PipelineContext) *PipelineContext { return while.buildChildContext(p, 0) }},
+			} {
+				t.Run(ctor.name, func(t *testing.T) {
+					child := ctor.newChild(parent)
+					if child == parent || child.StrictTemplates != policy.strict || child.Logger != policy.logger {
+						t.Fatalf("child policy: strict=%t logger identity=%t", child.StrictTemplates, child.Logger == policy.logger)
+					}
+					grandchild := buildParallelChildContext(child)
+					if grandchild.StrictTemplates != policy.strict || grandchild.Logger != policy.logger {
+						t.Fatal("nested child lost policy")
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestInheritChildTemplatePolicyNilParentDoesNotInventDefaults(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	child := &PipelineContext{StrictTemplates: true, Logger: logger}
+	if got := inheritChildTemplatePolicy(nil, child); got != child || !got.StrictTemplates || got.Logger != logger {
+		t.Fatal("nil parent changed existing child policy")
+	}
+	empty := &PipelineContext{}
+	if got := inheritChildTemplatePolicy(nil, empty); got != empty || got.StrictTemplates || got.Logger != nil {
+		t.Fatal("nil parent invented execution defaults")
 	}
 }

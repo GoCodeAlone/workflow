@@ -354,12 +354,12 @@ func (s *ForEachStep) buildChildContext(parent *PipelineContext, item any, index
 		childOutputs[k] = out
 	}
 
-	return &PipelineContext{
+	return inheritChildTemplatePolicy(parent, &PipelineContext{
 		TriggerData: childTrigger,
 		StepOutputs: childOutputs,
 		Current:     childCurrent,
 		Metadata:    childMeta,
-	}
+	})
 }
 
 // foreachWalkPath traverses a dot-separated path through nested maps.
