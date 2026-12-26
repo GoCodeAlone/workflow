@@ -79,6 +79,7 @@ type RegistryCapabilities struct {
 	ResourceTypes    []string             `json:"resourceTypes,omitempty"`
 	ServiceMethods   []string             `json:"serviceMethods,omitempty"`
 	WorkflowHandlers []string             `json:"workflowHandlers,omitempty"`
+	IaCStateBackends []string             `json:"iacStateBackends,omitempty"`
 	IaCProvider      *RegistryIaCProvider `json:"iacProvider,omitempty"`
 	BuildHooks       []RegistryBuildHook  `json:"buildHooks,omitempty"`
 	CLICommands      []RegistryCLICommand `json:"cliCommands,omitempty"`

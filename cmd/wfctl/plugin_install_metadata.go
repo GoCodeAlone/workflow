@@ -26,6 +26,15 @@ func reconcileVerifiedInstalledManifest(path, pluginName string, manifest *Regis
 	// Catalog metadata is authoritative only for this release. Validate the
 	// actual release tier/floor even for an older manifest-less package.
 	if exact {
+		// Validate the new typed projection even for a manifest-less archive:
+		// decoding a JSON null member into []string yields an empty name.
+		if manifest.Capabilities != nil {
+			for _, name := range manifest.Capabilities.IaCStateBackends {
+				if name == "" {
+					return fmt.Errorf("empty or null catalog iacStateBackends name")
+				}
+			}
+		}
 		if tierErr := validateInstalledTier(manifest.Tier); tierErr != nil {
 			return tierErr
 		}
@@ -385,6 +394,34 @@ func mergeCatalogCapabilities(obj map[string]json.RawMessage, raw json.RawMessag
 	if err != nil {
 		return err
 	}
+	// Compare the new backend declaration before requiring an object merge.
+	// A matching root declaration does not need to change an existing array
+	// or null capabilities value. Every remaining catalog field still uses
+	// the original object-only merge rules.
+	if value, ok := catalog["iacStateBackends"]; ok {
+		var nested map[string]json.RawMessage
+		if key != "" {
+			shape := bytes.TrimSpace(obj[key])
+			switch {
+			case bytes.HasPrefix(shape, []byte("{")):
+				nested, err = rawManifestObject(shape)
+				if err != nil {
+					return err
+				}
+			case bytes.HasPrefix(shape, []byte("[")), bytes.Equal(shape, []byte("null")):
+				// Neither shape has a nested declaration.
+			default:
+				return fmt.Errorf("archive capability shape cannot carry catalog capability object")
+			}
+		}
+		present, err := checkCatalogIaCStateBackends(obj, nested, value)
+		if err != nil {
+			return err
+		}
+		if present {
+			delete(catalog, "iacStateBackends")
+		}
+	}
 	if len(catalog) == 0 {
 		return nil
 	}
@@ -416,6 +453,53 @@ func mergeCatalogCapabilities(obj map[string]json.RawMessage, raw json.RawMessag
 	}
 	obj[key], err = json.Marshal(archive)
 	return err
+}
+
+// Backend names are promoted by the engine from both root and nested forms
+// using appendUnique. Compare the complete effective set, not each alias in
+// isolation, and never add names to an explicit archive declaration.
+func checkCatalogIaCStateBackends(root, caps map[string]json.RawMessage, catalog json.RawMessage) (bool, error) {
+	want := make(map[string]struct{})
+	if err := addDeclaredBackendNames(want, catalog); err != nil {
+		return false, err
+	}
+	got := make(map[string]struct{})
+	present := false
+	for _, obj := range []map[string]json.RawMessage{root, caps} {
+		if key := manifestKey(obj, "iacStateBackends"); key != "" {
+			present = true
+			if err := addDeclaredBackendNames(got, obj[key]); err != nil {
+				return false, err
+			}
+		}
+	}
+	if present && !reflect.DeepEqual(got, want) {
+		return false, fmt.Errorf("archive and catalog disagree on iacStateBackends")
+	}
+	return present, nil
+}
+
+func addDeclaredBackendNames(names map[string]struct{}, raw json.RawMessage) error {
+	// Unmarshal into RawMessages so null members cannot silently become
+	// empty strings. Match string identity exactly (no case folding).
+	var rows []json.RawMessage
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return fmt.Errorf("invalid iacStateBackends: %w", err)
+	}
+	if rows == nil {
+		return fmt.Errorf("invalid null iacStateBackends")
+	}
+	for _, row := range rows {
+		var name string
+		if err := json.Unmarshal(row, &name); err != nil {
+			return fmt.Errorf("invalid iacStateBackends name: %w", err)
+		}
+		if name == "" {
+			return fmt.Errorf("empty or null iacStateBackends name")
+		}
+		names[name] = struct{}{}
+	}
+	return nil
 }
 
 // IaC provider metadata can be split between the root and nested object.
