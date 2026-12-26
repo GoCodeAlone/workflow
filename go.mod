@@ -14,11 +14,11 @@ require (
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/GoCodeAlone/go-plugin v1.8.0
 	github.com/GoCodeAlone/modular v1.15.0
-	github.com/GoCodeAlone/modular/modules/auth v1.21.0
-	github.com/GoCodeAlone/modular/modules/cache v1.20.0
-	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.0
-	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.0
-	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.0
+	github.com/GoCodeAlone/modular/modules/auth v1.21.1
+	github.com/GoCodeAlone/modular/modules/cache v1.20.1
+	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.1
+	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.1
+	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.1
 	github.com/GoCodeAlone/workflow-plugin-control-plane v0.1.0
 	github.com/GoCodeAlone/yaegi v0.17.2
 	github.com/IBM/sarama v1.50.3

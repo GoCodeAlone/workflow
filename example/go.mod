@@ -14,11 +14,11 @@ require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.8.3 // indirect
 	github.com/GoCodeAlone/go-plugin v1.8.0 // indirect
-	github.com/GoCodeAlone/modular/modules/auth v1.21.0 // indirect
-	github.com/GoCodeAlone/modular/modules/cache v1.20.0 // indirect
-	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.0 // indirect
-	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.0 // indirect
-	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.0 // indirect
+	github.com/GoCodeAlone/modular/modules/auth v1.21.1 // indirect
+	github.com/GoCodeAlone/modular/modules/cache v1.20.1 // indirect
+	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.1 // indirect
+	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.1 // indirect
+	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.1 // indirect
 	github.com/GoCodeAlone/yaegi v0.17.2 // indirect
 	github.com/IBM/sarama v1.50.3 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
