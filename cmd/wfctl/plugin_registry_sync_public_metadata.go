@@ -9,7 +9,7 @@ import (
 	"github.com/GoCodeAlone/workflow/internal/plugincustody"
 )
 
-// Inert production reader adapter. No CLI registration, registry mutation,
+// Inert assembly adapter. No CLI registration, registry mutation,
 // report publishing, or invocation authorization is provided by this phase.
 // The first eligible role is the existing full GitHub provider plugin only.
 type registrySyncPublicTemplateEvidence struct {
@@ -18,12 +18,9 @@ type registrySyncPublicTemplateEvidence struct {
 }
 type registrySyncPublicMetadataRead func(context.Context, string, string) (plugincustody.PublicTemplateMetadata, error)
 
-func registrySyncVerifyPublicTemplateRelease(ctx context.Context, repo, catalog, tag string, explicitTarget, fix, report, verifyCaps bool) (registrySyncPublicTemplateEvidence, error) {
-	return registrySyncVerifyPublicTemplateWithReader(ctx, repo, catalog, tag, explicitTarget, fix, report, verifyCaps, plugincustody.ReadPublicTemplateMetadata, plugincustody.FetchPublicReleaseAsset)
-}
-
-// Private deterministic test seam; production always uses the fixed public
-// readers above. Preserve v1 and the existing exact six-archive assembly.
+// Private deterministic assembly seam exercised by tests only in this phase.
+// A separately reviewed future caller must supply the fixed public readers.
+// Preserve v1 and the existing exact six-archive assembly.
 // Two independently fetched views are evidence of observed equality, not an
 // atomic GitHub snapshot or a guarantee of future immutability.
 func registrySyncVerifyPublicTemplateWithReader(ctx context.Context, repo, catalog, tag string, explicitTarget, fix, report, verifyCaps bool, read registrySyncPublicMetadataRead, fetch registrySyncTemplateFetch) (registrySyncPublicTemplateEvidence, error) {
