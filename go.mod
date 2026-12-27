@@ -13,12 +13,12 @@ require (
 	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/GoCodeAlone/go-plugin v1.8.0
-	github.com/GoCodeAlone/modular v1.15.1
-	github.com/GoCodeAlone/modular/modules/auth v1.24.2
-	github.com/GoCodeAlone/modular/modules/cache v1.20.2
-	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.2
-	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.2
-	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.2
+	github.com/GoCodeAlone/modular v1.16.0
+	github.com/GoCodeAlone/modular/modules/auth v1.24.3
+	github.com/GoCodeAlone/modular/modules/cache v1.20.3
+	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.3
+	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.3
+	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.3
 	github.com/GoCodeAlone/workflow-plugin-control-plane v0.1.0
 	github.com/GoCodeAlone/yaegi v0.17.2
 	github.com/IBM/sarama v1.50.3
