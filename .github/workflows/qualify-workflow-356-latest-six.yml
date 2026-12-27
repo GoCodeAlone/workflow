@@ -1,0 +1,292 @@
+# Temporary public metadata qualification only. Never merge this workflow.
+name: Qualify latest Modular six-pin metadata (temporary)
+on:
+  pull_request:
+    branches: [faraday/modular-six-pins-356]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    if: >-
+      github.repository == 'GoCodeAlone/workflow' &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'qualification/workflow-356-latest-six-20261227' &&
+      github.event.pull_request.base.sha == '3f74cc2f3b56eee543c55f132459c74bd06513b2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Resolve six published pins in root, example and eight capability fixtures
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: |
+          umask 077
+          stage=source-preflight
+          trap 'rc=$?; printf "::error::fixture metadata refused stage=%s exit=%s line=%s\n" "$stage" "$rc" "$LINENO" >&2; exit "$rc"' ERR
+          base=3f74cc2f3b56eee543c55f132459c74bd06513b2
+          base_tree=3fb58e4aaa958c917998f310169fee04e0982964
+          qualifier=.github/workflows/qualify-workflow-356-latest-six.yml
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = GoCodeAlone/workflow
+          test "$GITHUB_EVENT_NAME" = pull_request
+          test "$GITHUB_HEAD_REF" = qualification/workflow-356-latest-six-20261227
+          test "$GITHUB_BASE_REF" = faraday/modular-six-pins-356
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ && "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$PR_BASE" = "$base"
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          test "$(git show -s --format=%P HEAD)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = "$base_tree"
+          test "$(git diff --name-status "$base" HEAD)" = $'A\t.github/workflows/qualify-workflow-356-latest-six.yml'
+          test -z "$(git status --porcelain=v1 --untracked-files=all --ignored)"
+          test -f "$qualifier" && test ! -L "$qualifier"
+          test "$(git hash-object --no-filters go.mod)" = b03c6257d79b92f7a5d184cf972ec3d75f98a7c6
+          test "$(git hash-object --no-filters go.sum)" = 8fe4137454585a62dbc07e014b16360eccb1e3bb
+          test "$(git hash-object --no-filters example/go.mod)" = f9702cf37b115b156d828f8f89362661bbb4cb65
+          test "$(git hash-object --no-filters example/go.sum)" = 2e44cdd9977772130ec7bb7e3f58e6c84d8e9876
+          test "$(go version)" = 'go version go1.27.4 linux/amd64'
+          go_bin="$(command -v go)"
+          [[ "$go_bin" = /* ]]
+          runner_temp="$(realpath -e "$RUNNER_TEMP")"
+          scratch="$(mktemp -d "$runner_temp/workflow-356-metadata.XXXXXXXX")"
+          out="$runner_temp/workflow-356-latest-six-receipt-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$out" && test ! -L "$out"
+          mkdir -m 0700 "$out" "$scratch/"{baseline,candidate,home,modcache,gocache,gotmp,gopath}
+          # Isolate owned metadata only; no project executable/build/test runs,
+          # no git network or ambient auth, and no dependency cache shared with CI.
+          clean_go() {
+            env -i PATH="$(dirname "$go_bin"):/usr/bin:/bin" LC_ALL=C LANG=C HOME="$scratch/home" \
+              TMPDIR="$scratch/gotmp" GOTMPDIR="$scratch/gotmp" GOENV=off GOAUTH=off GOWORK=off GOTOOLCHAIN=local \
+              GOTELEMETRY=off GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE= GONOPROXY=none GONOSUMDB=none \
+              GOVCS='*:off' GOPACKAGESDRIVER=off CGO_ENABLED=0 GOFLAGS= GOMAXPROCS=2 \
+              GOPATH="$scratch/gopath" GOMODCACHE="$scratch/modcache" GOCACHE="$scratch/gocache" \
+              GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1 \
+              timeout --kill-after=5s 120s "$go_bin" "$@"
+          }
+          capacity() {
+            test "$(du -sb "$scratch" | cut -f1)" -lt 6442450944
+            test "$(df -Pk "$runner_temp" | awk 'END{print $4}')" -ge 2097152
+          }
+          # Keep logs bounded and private to the disposable runner; emit only
+          # the exact fixed stage, exit, byte length/digest, never raw Go output.
+          run_meta() {
+            local outfile=$1 rc
+            shift
+            if clean_go "$@" > "$outfile" 2> "$scratch/stderr"; then
+              test "$(wc -c < "$outfile")" -le 2097152
+              test "$(wc -c < "$scratch/stderr")" -le 131072
+            else
+              rc=$?
+              printf 'metadata refused stage=%s exit=%s stdout_bytes=%s stderr_bytes=%s\n' "$stage" "$rc" "$(wc -c < "$outfile")" "$(wc -c < "$scratch/stderr")" >&2
+              exit "$rc"
+            fi
+            capacity
+          }
+          stage=source-snapshots
+          git archive "$base" | tar -x -C "$scratch/baseline"
+          git archive "$base" | tar -x -C "$scratch/candidate"
+          capacity
+          prefix=cmd/wfctl/testdata/verify_capabilities
+          names=(good release-good missing-ldflag version-drift name-drift iac-good iac-missing-service iac-extra-service)
+          dirs=(. example)
+          for n in "${names[@]}"; do dirs+=("$prefix/$n"); done
+          keys=(root example "${names[@]}")
+          mods=(b03c6257d79b92f7a5d184cf972ec3d75f98a7c6 f9702cf37b115b156d828f8f89362661bbb4cb65 cb2b35447749901a210def3914415fb3def98e73 fa87b634c919d626278fbc00dd70f8cf08c591e5 6d0fb0fc63d41bb5c8cbfe4ee61dcbdf4cea2901 4b2cc2a736508bda6f055740168cd7a27b92b3d5 b844f75fb38d6fcc8c713f834dad13f81863b0db e686cae2a6729a0b60dbd3c53578008927c94e12 804b891e4c2838b99e52e268c3433e14e39d492b ed04db9698139009ab9f8368f3878ddf8303d054)
+          rootpin=github.com/GoCodeAlone/modular
+          pins=("$rootpin@v1.16.0" "$rootpin/modules/auth@v1.24.3" "$rootpin/modules/cache@v1.20.3" "$rootpin/modules/eventbus/v2@v2.13.3" "$rootpin/modules/jsonschema@v1.20.3" "$rootpin/modules/reverseproxy/v2@v2.13.3")
+          # First seal baseline metadata of all ten exact modules before any edit.
+          for i in "${!dirs[@]}"; do
+            dir="${dirs[$i]}"; key="${keys[$i]}"; dest="$out/$key"
+            stage="baseline-$key"
+            expected_sum=5481896ce1dfe22f45042409212358e849c89686
+            case "$key" in
+              root) expected_sum=8fe4137454585a62dbc07e014b16360eccb1e3bb ;;
+              example) expected_sum=2e44cdd9977772130ec7bb7e3f58e6c84d8e9876 ;;
+            esac
+            for snapshot in baseline candidate; do
+              test -f "$scratch/$snapshot/$dir/go.mod" && test ! -L "$scratch/$snapshot/$dir/go.mod"
+              test -f "$scratch/$snapshot/$dir/go.sum" && test ! -L "$scratch/$snapshot/$dir/go.sum"
+              test "$(git hash-object --no-filters "$scratch/$snapshot/$dir/go.mod")" = "${mods[$i]}"
+              test "$(git hash-object --no-filters "$scratch/$snapshot/$dir/go.sum")" = "$expected_sum"
+            done
+            mkdir "$dest"
+            cd "$scratch/baseline/$dir"
+            cp go.mod "$dest/baseline.go.mod"
+            cp go.sum "$dest/baseline.go.sum"
+            run_meta "$dest/baseline.requirements.json" mod edit -json
+            run_meta "$dest/baseline.graph" mod graph
+            run_meta "$dest/baseline.list" list -mod=readonly -m all
+            cmp go.mod "$dest/baseline.go.mod"; cmp go.sum "$dest/baseline.go.sum"
+          done
+          # Only exact existing requires are edited explicitly; tidy resolves MVS.
+          # Root first, example second, local replacement fixtures last.
+          for i in "${!dirs[@]}"; do
+            dir="${dirs[$i]}"; key="${keys[$i]}"; dest="$out/$key"
+            cd "$scratch/candidate/$dir"
+            stage="pin-$key"
+            if [[ "$key" = root || "$key" = example ]]; then
+              args=()
+              for pin in "${pins[@]}"; do
+                path="${pin%@*}"
+                jq -e --arg path "$path" '([.Require[] | select(.Path==$path)] | length)==1' "$dest/baseline.requirements.json" >/dev/null
+                args+=("-require=$pin")
+              done
+              run_meta "$scratch/edit.stdout" mod edit "${args[@]}"
+            else
+              jq -e --arg path "$rootpin" '([.Require[] | select(.Path==$path and .Indirect==true)] | length)==1' "$dest/baseline.requirements.json" >/dev/null
+              run_meta "$scratch/edit.stdout" mod edit "-require=${pins[0]}"
+            fi
+            stage="tidy-$key"
+            run_meta "$scratch/tidy.stdout" mod tidy
+            cp go.mod "$dest/go.mod"; cp go.sum "$dest/go.sum"
+            stage="tidy-second-$key"
+            run_meta "$scratch/tidy-diff.stdout" mod tidy -diff
+            test ! -s "$scratch/tidy-diff.stdout"
+            stage="graph-readonly-$key"
+            run_meta "$dest/requirements.json" mod edit -json
+            run_meta "$dest/graph" mod graph
+            run_meta "$dest/list" list -mod=readonly -m all
+            run_meta "$scratch/packages.list" list -mod=readonly -deps ./...
+            test -s "$scratch/packages.list"
+            run_meta "$scratch/verify.stdout" mod verify
+            grep -Fxq 'all modules verified' "$scratch/verify.stdout"
+            cmp go.mod "$dest/go.mod"; cmp go.sum "$dest/go.sum"
+            printf 'metadata qualified %s (tidy, tidy -diff, graph, readonly list/deps, verify)\n' "$key"
+          done
+          stage=metadata-contract
+          python3 -I - "$scratch/baseline" "$scratch/candidate" "$out" <<'PYTHON'
+          import hashlib,json,pathlib,sys
+
+          old,candidate,out=map(pathlib.Path,sys.argv[1:])
+          base="github.com/GoCodeAlone/modular"
+          versions={
+              base:("v1.15.1","v1.16.0","NxyL6vd2CaLUhqGmV1q1O9WoaxVxJNaI2NmH7igBzNA=","vGnvpIQpJ010NNjZPH4o5COJVkAViMwkvv6TVD/fPBI="),
+              base+"/modules/auth":("v1.24.2","v1.24.3","uOlFbW2pblQ5ZXRn0wQn0n/MxNtX1FU7AJ/aAJZioiI=","93M50TEb4CzpubKBUgTYY033g1AJB4XzKF3vhkLRhXs="),
+              base+"/modules/cache":("v1.20.2","v1.20.3","nS/CZeS8c0W2qrSZle8b/UF5bwfxqzT2Udw2c6petUE=","aoAnHFeTVvbsqP/k4ztzs5mVqG7bj9mnuxlrmHSQg8k="),
+              base+"/modules/eventbus/v2":("v2.13.2","v2.13.3","JotjuuYKzXZB5pCPKVgfMPfk2NpdIx9RWXJdTrkwRPo=","OwlEECABu5OALFHtXsaCYYAufwh49KJjT+azbdupQsU="),
+              base+"/modules/jsonschema":("v1.20.2","v1.20.3","ZiS1MsbnPo4X4zEfFOrplQiWUZ3jnZihW0LxFOGt2Bs=","P7YTFik06z+R9TaJTMe7tUoknqtezUt4ZlqrOTgkFc8="),
+              base+"/modules/reverseproxy/v2":("v2.13.2","v2.13.3","mmLvJd6yFoCm7K5UB7TUASpy5RGrgzSJEkkWMyy4jEU=","ZV7hTj5jTK+DtkbUjE6FmAyTD/+ABLiE4C9ZVWj0jGs="),
+          }
+          names=("good","release-good","missing-ldflag","version-drift","name-drift","iac-good","iac-missing-service","iac-extra-service")
+          dirs={"root":pathlib.Path("."),"example":pathlib.Path("example"),**{n:pathlib.Path("cmd/wfctl/testdata/verify_capabilities")/n for n in names}}
+          def require(ok, reason):
+              if not ok: raise SystemExit("latest metadata contract refused: "+reason)
+          def read(p):
+              require(p.is_file() and not p.is_symlink() and p.stat().st_size<=2*1024*1024,"file-bound")
+              return p.read_bytes()
+          def rows(p):
+              data=read(p).decode("ascii").splitlines()
+              require(len(data)==len(set(data)),"duplicate-row")
+              return set(data)
+          def normal_token(t):
+              for path,(prev,nxt,_,_) in versions.items():
+                  if t in (path+"@"+prev,path+"@"+nxt): return path+"@<approved-pin>"
+              return t
+          def normal_graph(p):
+              data=[]
+              for row in read(p).decode("ascii").splitlines():
+                  parts=row.split()
+                  require(len(parts)==2,"graph-row")
+                  data.append(tuple(map(normal_token,parts)))
+              return sorted(data)
+          def normal_list(p, side, expected):
+              data=[]
+              seen=set()
+              for row in read(p).decode("ascii").splitlines():
+                  parts=row.split()
+                  require(parts,"list-row")
+                  if parts[0] in versions:
+                      require(len(parts)>=2 and parts[1]==versions[parts[0]][side],"selected-pin")
+                      seen.add(parts[0])
+                      parts=[normal_token(parts[0]+"@"+parts[1]),*parts[2:]]
+                  data.append(tuple(parts))
+              require(expected<=seen and len(data)==len(set(data)),"selected-census")
+              return set(data)
+          def inventory(root):
+              result={}
+              for p in root.rglob("*"):
+                  require(not p.is_symlink(),"unexpected-source-symlink")
+                  if p.is_dir(): continue
+                  require(p.is_file() and p.stat().st_size<=64*1024*1024,"unexpected-source-type-or-size")
+                  result[p.relative_to(root).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
+              return result
+          def req_normal(data):
+              data=dict(data)
+              data["Require"]=sorted(data.get("Require",[]),key=lambda r:r["Path"])
+              return data
+          expected_paths={str(d/f) for d in dirs.values() for f in ("go.mod","go.sum")}
+          before,after=inventory(old),inventory(candidate)
+          require(set(before)==set(after),"source-path-census")
+          require({p for p in before if before[p]!=after[p]}==expected_paths,"source-change-allowlist")
+          approved_old={(path,prev+suffix) for path,(prev,_,_,_) in versions.items() for suffix in ("","/go.mod")}
+          approved_new={f"{path} {nxt}{suffix} h1:{digest}" for path,(_,nxt,ziphash,modhash) in versions.items() for suffix,digest in (("",ziphash),("/go.mod",modhash))}
+          for key,dir in dirs.items():
+              d=out/key
+              oldreq=json.loads(read(d/"baseline.requirements.json"))
+              newreq=json.loads(read(d/"requirements.json"))
+              required=set(versions) if key in ("root","example") else {base}
+              found=set()
+              for r in oldreq["Require"]:
+                  if r["Path"] in versions:
+                      path=r["Path"]
+                      require(path in required and r["Version"]==versions[path][0],"baseline-version")
+                      found.add(path)
+                      r["Version"]=versions[path][1]
+              require(found==required and req_normal(oldreq)==req_normal(newreq),"unexpected-requirement-delta")
+              a,b=rows(d/"baseline.go.sum"),rows(d/"go.sum")
+              require(all(tuple(row.split()[:2]) in approved_old for row in a-b),"unexpected-old-sum")
+              require(b-a<=approved_new,"unexpected-new-sum")
+              for path in required:
+                  needed={row for row in approved_new if row.split()[0]==path}
+                  require(len(needed)==2 and needed<=b,"missing-official-checksum")
+              require(normal_list(d/"baseline.list",0,required)==normal_list(d/"list",1,required),"selected-list-drift")
+              require(normal_graph(d/"baseline.graph")==normal_graph(d/"graph"),"module-graph-drift")
+              for f in ("go.mod","go.sum"):
+                  require(read(d/f)==read(candidate/dir/f),"receipt-postimage-drift")
+          print("exact six published pins, ten module metadata pairs, source and normalized selected graphs verified")
+          PYTHON
+          stage=final-receipt
+          cd "$GITHUB_WORKSPACE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all --ignored)"
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          tree_id="$(git rev-parse 'HEAD^{tree}')"
+          jq -n --arg repo "$GITHUB_REPOSITORY" --arg head "$PR_HEAD" --arg tree "$tree_id" --arg base "$base" --arg base_tree "$base_tree" --arg workflow_sha "$WORKFLOW_SHA" --arg merge "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '
+            {schema:"workflow-latest-six-metadata-356.v1",repository:$repo,head:$head,tree:$tree,base:$base,base_tree:$base_tree,workflow_sha:$workflow_sha,merge_sha:$merge,run:$run,attempt:$attempt,go:"go1.27.4 linux/amd64",modules:10,scope:"metadata-only; no native build, scheduler behavior or production change"}' > "$out/receipt.json"
+          cd "$out"
+          {
+            printf '%s\n' receipt.json
+            for key in "${keys[@]}"; do
+              for file in baseline.go.mod baseline.go.sum baseline.requirements.json baseline.graph baseline.list go.mod go.sum requirements.json graph list; do
+                printf '%s\n' "$key/$file"
+              done
+            done
+          } | LC_ALL=C sort > "$scratch/expected-files"
+          find . -type f -printf '%P\n' | LC_ALL=C sort > "$scratch/observed-files"
+          cmp "$scratch/expected-files" "$scratch/observed-files"
+          test -z "$(find . -type l -print -quit)"
+          test "$(wc -l < "$scratch/expected-files")" -eq 101
+          test "$(du -sb . | cut -f1)" -lt 33554432
+          while IFS= read -r file; do sha256sum "$file"; done < "$scratch/expected-files" > checksums.sha256
+          sha256sum --check --strict checksums.sha256
+          test "$(find . -type f | wc -l)" -eq 102
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: workflow-356-latest-six-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-356-latest-six-receipt-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 3
