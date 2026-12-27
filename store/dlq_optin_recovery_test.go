@@ -18,7 +18,7 @@ import (
 )
 
 // Use database/sql's FromDB seam. SQLite performs all reads, writes and
-// transaction boundaries. Only the reply to the first Add commit is lost.
+// transaction boundaries. Only the first selected write commit reply is lost.
 // Rollback is a separate positive control with the same outward error.
 type optInCut struct {
 	base             driver.Driver
@@ -26,6 +26,8 @@ type optInCut struct {
 	rollback         bool
 	reply            error
 	inserts          atomic.Int32
+	effectPrefix     string
+	effects          atomic.Int32
 	commits          atomic.Int32
 	rollbackObserved atomic.Bool
 }
@@ -65,6 +67,9 @@ func (c *optInConn) ExecContext(ctx context.Context, q string, args []driver.Nam
 	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(q)), "INSERT") {
 		c.cut.inserts.Add(1)
 	}
+	if c.cut.effectPrefix != "" && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(q)), c.cut.effectPrefix) {
+		c.cut.effects.Add(1)
+	}
 	if e, ok := c.Conn.(driver.ExecerContext); ok {
 		return e.ExecContext(ctx, q, args)
 	}
@@ -77,7 +82,11 @@ type optInTx struct {
 }
 
 func (tx *optInTx) Commit() error {
-	if tx.cut.inserts.Load() == 0 || tx.cut.commits.Add(1) != 1 {
+	writes := tx.cut.inserts.Load()
+	if tx.cut.effectPrefix != "" {
+		writes = tx.cut.effects.Load()
+	}
+	if writes == 0 || tx.cut.commits.Add(1) != 1 {
 		return tx.Tx.Commit()
 	}
 	finish := tx.Tx.Commit
