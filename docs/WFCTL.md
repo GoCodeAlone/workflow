@@ -3020,6 +3020,20 @@ wfctl ci generate [options]
 | `--phase-config-alias` | _(relativized real path)_ | Logical repo-relative path for the prereq config in generated CI steps |
 | `--interactive` | `false` | Force the interactive wizard even when `--platform` is set |
 
+For GitHub Actions, opt into verified installation in a `--from-plan` JSON file
+by supplying a canonical release tag such as `"wfctl_version": "v0.96.2"`,
+`"wfctl_target": {"os":"linux","arch":"amd64"}` and `wfctl_sha256` containing
+the independently verified 64-character lowercase hexadecimal digest of that
+release binary. Update all three together. A partial or invalid selection stops
+generation before diff or write. Omitting both new fields preserves the
+version-only installer. Use a generator that supports these fields because older
+versions can ignore them.
+
+Each plan and apply job checks the actual Linux X64 runner before invoking
+the pinned setup-wfctl v1.3.0 action with cache disabled and a job-specific
+temporary installation directory. Generation checks input format. The action
+verifies the binary digest at job time.
+
 CI plans are literal data, not shell snippets or provider expressions. All four
 renderers validate identifiers, runner labels (including a literal
 `[self-hosted, linux]` label list), version/branch pins, repository-relative
