@@ -139,5 +139,11 @@
     "path": ".github/workflows/copilot-setup-steps.yml",
     "state": "staged",
     "presence": "absent"
+  },
+  {
+    "path": ".github/workflows/ci.yml",
+    "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
+    "state": "staged",
+    "presence": "present"
   }
 ]
