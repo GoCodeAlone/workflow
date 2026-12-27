@@ -88,6 +88,9 @@ type DLQStore interface {
 type InMemoryDLQStore struct {
 	mu      sync.RWMutex
 	entries map[uuid.UUID]*DLQEntry
+	// Only strict stores keep detached read types alongside normalized intent.
+	// The map is allocated once at construction and guarded by mu with entries.
+	strictMetadata map[uuid.UUID]map[string]any
 }
 
 // NewInMemoryDLQStore creates a new InMemoryDLQStore.
@@ -97,7 +100,10 @@ func NewInMemoryDLQStore() *InMemoryDLQStore {
 	}
 }
 
-func (s *InMemoryDLQStore) Add(_ context.Context, entry *DLQEntry) error {
+func (s *InMemoryDLQStore) Add(ctx context.Context, entry *DLQEntry) error {
+	if s.strictMetadata != nil {
+		return s.addStrict(ctx, entry)
+	}
 	if entry.ID == uuid.Nil {
 		entry.ID = uuid.New()
 	}
@@ -135,8 +141,7 @@ func (s *InMemoryDLQStore) Get(_ context.Context, id uuid.UUID) (*DLQEntry, erro
 	if !ok {
 		return nil, ErrNotFound
 	}
-	cp := *entry
-	return &cp, nil
+	return s.snapshot(entry)
 }
 
 func (s *InMemoryDLQStore) List(_ context.Context, filter DLQFilter) ([]*DLQEntry, error) {
@@ -148,8 +153,11 @@ func (s *InMemoryDLQStore) List(_ context.Context, filter DLQFilter) ([]*DLQEntr
 		if !matchesDLQFilter(entry, filter) {
 			continue
 		}
-		cp := *entry
-		results = append(results, &cp)
+		cp, err := s.snapshot(entry)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, cp)
 	}
 
 	// Sort by created_at descending (most recent first).
@@ -184,7 +192,10 @@ func (s *InMemoryDLQStore) Count(_ context.Context, filter DLQFilter) (int64, er
 	return count, nil
 }
 
-func (s *InMemoryDLQStore) UpdateStatus(_ context.Context, id uuid.UUID, status DLQStatus) error {
+func (s *InMemoryDLQStore) UpdateStatus(ctx context.Context, id uuid.UUID, status DLQStatus) error {
+	if s.strictMetadata != nil {
+		return s.transition(ctx, id, status, false)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -197,7 +208,10 @@ func (s *InMemoryDLQStore) UpdateStatus(_ context.Context, id uuid.UUID, status 
 	return nil
 }
 
-func (s *InMemoryDLQStore) Retry(_ context.Context, id uuid.UUID) error {
+func (s *InMemoryDLQStore) Retry(ctx context.Context, id uuid.UUID) error {
+	if s.strictMetadata != nil {
+		return s.transition(ctx, id, DLQStatusRetrying, true)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -211,7 +225,10 @@ func (s *InMemoryDLQStore) Retry(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (s *InMemoryDLQStore) Discard(_ context.Context, id uuid.UUID) error {
+func (s *InMemoryDLQStore) Discard(ctx context.Context, id uuid.UUID) error {
+	if s.strictMetadata != nil {
+		return s.UpdateStatus(ctx, id, DLQStatusDiscarded)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -224,7 +241,10 @@ func (s *InMemoryDLQStore) Discard(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (s *InMemoryDLQStore) Resolve(_ context.Context, id uuid.UUID) error {
+func (s *InMemoryDLQStore) Resolve(ctx context.Context, id uuid.UUID) error {
+	if s.strictMetadata != nil {
+		return s.UpdateStatus(ctx, id, DLQStatusResolved)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -239,7 +259,10 @@ func (s *InMemoryDLQStore) Resolve(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (s *InMemoryDLQStore) Purge(_ context.Context, olderThan time.Duration) (int64, error) {
+func (s *InMemoryDLQStore) Purge(ctx context.Context, olderThan time.Duration) (int64, error) {
+	if s.strictMetadata != nil {
+		return s.purgeStrict(ctx, olderThan)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -278,8 +301,10 @@ func matchesDLQFilter(entry *DLQEntry, filter DLQFilter) bool {
 
 // SQLiteDLQStore implements DLQStore backed by SQLite.
 type SQLiteDLQStore struct {
-	mu sync.Mutex // serializes writes
-	db *sql.DB
+	mu       sync.Mutex // serializes writes
+	db       *sql.DB
+	strict   bool
+	borrowed bool
 }
 
 // NewSQLiteDLQStore creates a new SQLiteDLQStore using the given database path.
@@ -339,12 +364,18 @@ func (s *SQLiteDLQStore) init() error {
 	return nil
 }
 
-// Close closes the underlying database connection.
+// Close closes the pool unless borrowed by NewStrictSQLiteDLQStoreFromDB.
 func (s *SQLiteDLQStore) Close() error {
+	if s.borrowed {
+		return nil
+	}
 	return s.db.Close()
 }
 
 func (s *SQLiteDLQStore) Add(ctx context.Context, entry *DLQEntry) error {
+	if s.strict {
+		return s.addStrict(ctx, entry)
+	}
 	if entry.ID == uuid.Nil {
 		entry.ID = uuid.New()
 	}
@@ -450,6 +481,9 @@ func (s *SQLiteDLQStore) Count(ctx context.Context, filter DLQFilter) (int64, er
 }
 
 func (s *SQLiteDLQStore) UpdateStatus(ctx context.Context, id uuid.UUID, status DLQStatus) error {
+	if s.strict {
+		return s.transition(ctx, id, status, false)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -472,6 +506,9 @@ func (s *SQLiteDLQStore) UpdateStatus(ctx context.Context, id uuid.UUID, status 
 }
 
 func (s *SQLiteDLQStore) Retry(ctx context.Context, id uuid.UUID) error {
+	if s.strict {
+		return s.transition(ctx, id, DLQStatusRetrying, true)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -494,6 +531,9 @@ func (s *SQLiteDLQStore) Retry(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *SQLiteDLQStore) Discard(ctx context.Context, id uuid.UUID) error {
+	if s.strict {
+		return s.UpdateStatus(ctx, id, DLQStatusDiscarded)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -516,6 +556,9 @@ func (s *SQLiteDLQStore) Discard(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *SQLiteDLQStore) Resolve(ctx context.Context, id uuid.UUID) error {
+	if s.strict {
+		return s.UpdateStatus(ctx, id, DLQStatusResolved)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -538,6 +581,9 @@ func (s *SQLiteDLQStore) Resolve(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *SQLiteDLQStore) Purge(ctx context.Context, olderThan time.Duration) (int64, error) {
+	if s.strict {
+		return s.purgeBefore(ctx, time.Now().UTC().Add(-olderThan))
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
