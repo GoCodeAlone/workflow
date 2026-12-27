@@ -46,7 +46,15 @@ type optInConn struct {
 }
 
 func (c *optInConn) Begin() (driver.Tx, error) {
-	tx, err := c.Conn.Begin()
+	return c.BeginTx(context.Background(), driver.TxOptions{})
+}
+
+func (c *optInConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	beginner, ok := c.Conn.(driver.ConnBeginTx)
+	if !ok {
+		return nil, errors.New("DLQ recovery fixture requires driver.ConnBeginTx")
+	}
+	tx, err := beginner.BeginTx(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +82,7 @@ func (tx *optInTx) Commit() error {
 	}
 	finish := tx.Tx.Commit
 	if tx.cut.rollback {
-		finish = tx.Tx.Rollback
+		finish = tx.Rollback
 	}
 	if err := finish(); err != nil {
 		return err

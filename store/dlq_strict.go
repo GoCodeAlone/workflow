@@ -320,7 +320,7 @@ func (tx *dlqWrite) commit(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := tx.Tx.Commit(); err != nil {
+	if err := tx.Commit(); err != nil {
 		// Never replay an uncertain write. A concurrent cancellation cannot
 		// be used as the cleanup context, or as evidence of a rollback.
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
