@@ -1143,6 +1143,8 @@ triggers:
 
 This is particularly useful for webhooks from external services (payment processors, shipping providers, SMS gateways).
 
+If a step calls `WriteHeader` or `Write` on the HTTP trigger's response writer, the trigger skips automatic output, even after a partial write. The trigger also skips automatic output if the request context is canceled when the workflow returns. The engine still records the workflow's success or failure. This behavior does not guarantee delivery or cover streaming flushes, hijacked connections or informational (1xx) responses.
+
 ### Event Triggers
 
 Event triggers subscribe to EventBus events and map them to workflow actions:

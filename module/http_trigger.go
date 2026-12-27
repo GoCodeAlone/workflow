@@ -194,9 +194,8 @@ func writePipelineContextResponse(w http.ResponseWriter, result map[string]any) 
 	return true
 }
 
-// trackedResponseWriter wraps http.ResponseWriter and tracks whether a response
-// body has been written, so the HTTP trigger can fall back to the generic
-// "workflow triggered" response only when the pipeline didn't write one.
+// trackedResponseWriter records WriteHeader and Write attempts, including
+// partial writes. It does not model wire state after Flush, Hijack or 1xx.
 type trackedResponseWriter struct {
 	http.ResponseWriter
 	written    atomic.Bool
@@ -587,38 +586,38 @@ func (t *HTTPTrigger) createHandler(route HTTPTriggerRoute) HTTPHandler {
 
 		// Call the workflow engine to trigger the workflow
 		err := t.engine.TriggerWorkflow(ctx, route.Workflow, route.Action, data)
+
+		// A step may have committed headers or a partial body before failing.
+		// Leave that response intact and skip automatic output on cancellation.
+		if rw.written.Load() || ctx.Err() != nil {
+			return
+		}
 		if err != nil {
 			if interfaces.IsValidationError(err) {
 				status := interfaces.ValidationErrorStatus(err)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(status)
-				if encErr := json.NewEncoder(w).Encode(map[string]any{"error": err.Error()}); encErr != nil {
+				rw.Header().Set("Content-Type", "application/json")
+				rw.WriteHeader(status)
+				if encErr := json.NewEncoder(rw).Encode(map[string]any{"error": err.Error()}); encErr != nil {
 					log.Printf("http trigger: failed to write validation error response: %v", encErr)
 				}
 				return
 			}
-			http.Error(w, fmt.Sprintf("Error triggering workflow: %v", err), http.StatusInternalServerError)
-			return
-		}
-
-		// If a pipeline step (e.g. step.json_response) already wrote the response,
-		// don't overwrite it with the generic fallback.
-		if rw.written.Load() {
+			http.Error(rw, fmt.Sprintf("Error triggering workflow: %v", err), http.StatusInternalServerError)
 			return
 		}
 
 		// If the pipeline set response_status in its output (without writing
 		// directly to the response writer), use those values to build the response.
 		if result := resultHolder.Get(); result != nil {
-			if writePipelineContextResponse(w, result) {
+			if writePipelineContextResponse(rw, result) {
 				return
 			}
 
 			// If a step.pipeline_output set _pipeline_output, write it as JSON.
 			if pipeOut, ok := result["_pipeline_output"]; ok && pipeOut != nil {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusOK)
-				if err := json.NewEncoder(w).Encode(pipeOut); err != nil {
+				rw.Header().Set("Content-Type", "application/json")
+				rw.WriteHeader(http.StatusOK)
+				if err := json.NewEncoder(rw).Encode(pipeOut); err != nil {
 					log.Printf("http trigger: failed to write pipeline output: %v", err)
 				}
 				return
@@ -627,9 +626,9 @@ func (t *HTTPTrigger) createHandler(route HTTPTriggerRoute) HTTPHandler {
 
 		// Fallback: return a generic accepted response when the pipeline doesn't
 		// write its own HTTP response.
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		if _, err := w.Write([]byte(`{"status": "workflow triggered"}`)); err != nil {
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusAccepted)
+		if _, err := rw.Write([]byte(`{"status": "workflow triggered"}`)); err != nil {
 			log.Printf("http trigger: failed to write response: %v", err)
 		}
 	}
