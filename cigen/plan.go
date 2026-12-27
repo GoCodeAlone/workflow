@@ -2,6 +2,8 @@
 // CI/CD configuration files from workflow YAML configs.
 package cigen
 
+import "encoding/json"
+
 // CIPlan is a platform-neutral representation of a CI/CD plan derived from
 // one or more workflow config files.
 type CIPlan struct {
@@ -9,6 +11,10 @@ type CIPlan struct {
 	Project string `json:"project"`
 	// WfctlVersion is the wfctl version to pin in generated CI files.
 	WfctlVersion string `json:"wfctl_version"`
+	// GitHub Actions requires both installer inputs or neither. Keep their
+	// JSON presence so explicit null cannot fall back to a version-only install.
+	WfctlSHA256 json.RawMessage `json:"wfctl_sha256,omitempty"`
+	WfctlTarget json.RawMessage `json:"wfctl_target,omitempty"`
 	// DefaultBranch is the branch that triggers apply jobs.
 	DefaultBranch string `json:"default_branch"`
 	// Runner is the runner label used for GitHub Actions jobs.
