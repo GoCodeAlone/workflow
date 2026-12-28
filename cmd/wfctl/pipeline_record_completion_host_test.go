@@ -40,6 +40,10 @@ func TestPipelineRecordHostCompletion(t *testing.T) {
 			// changes Go's default GOPATH and module-cache location.
 			configurePipelineRecordHostDocker(t, caseRoot)
 			auditPath := filepath.Join(caseRoot, "completion")
+			startupPath := filepath.Join(caseRoot, "legacy-startup.jsonl")
+			if legacy {
+				t.Setenv("WFCTL_RECORD_FIXTURE_STARTUP", startupPath)
+			}
 			config := filepath.Join(caseRoot, "completion.yaml")
 			const source = "modules: []\npipelines:\n  selected:\n    steps:\n      - name: arm\n        type: step.record_fixture\n        config:\n          mode: completion-arm\n          audit_path: '{{ .audit_path }}'\n      - name: result\n        type: step.record_fixture\n        config:\n          mode: completion-finish\n          audit_path: '{{ .audit_path }}'\n"
 			configSource := source
@@ -53,6 +57,10 @@ func TestPipelineRecordHostCompletion(t *testing.T) {
 				"--plugin-output-completion", "--var", "audit_path="+auditPath)
 			if legacy || unreleased {
 				assertPipelineRecordHostError(t, stdout, stderr, runErr, "pipeline_failed")
+				if legacy {
+					readPipelineRecordHostAudit(t, startupPath, "startup", stdout, stderr)
+					assertExternalCompletionAbsent(t, auditPath+".legacy-executed")
+				}
 				if _, err := os.Stat(auditPath + ".producer"); !os.IsNotExist(err) {
 					t.Fatal("unqualified producer emitted a completed write")
 				}

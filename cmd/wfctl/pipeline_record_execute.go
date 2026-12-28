@@ -48,7 +48,7 @@ func executePipelineRecord(ctx context.Context, request pipelineRecordRequest) (
 		return failure("pipeline_failed")
 	}
 	names, err := installed.resolve(closure.types)
-	if err != nil {
+	if err != nil || (len(names) != 0 && !request.CompletePluginOutput) {
 		return failure("pipeline_failed")
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
