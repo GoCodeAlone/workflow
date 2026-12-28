@@ -124,13 +124,6 @@ jobs:
         mv coverage.out.tmp coverage.out
         exit "$test_status"
 
-    - name: Upload coverage reports
-      uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5.5.4
-      if: always()
-      with:
-        files: ./coverage.out
-        fail_ci_if_error: false
-
   postgres-race:
     name: PostgreSQL race (PG 16)
     # The official 24.04 image includes native PG16. ubuntu-latest may
