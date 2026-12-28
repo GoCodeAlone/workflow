@@ -1,0 +1,13 @@
+{
+  "archive_base64": "H4sIAAAAAAAA/+3V0WqDMBQG4F7vKYLXq43WKmxP0IvdbQ8QNKwZeiLmZChj776kHRRaym5cu8H/3cQcJScX+aNq+51atob8uFRdUxYrFSuLOcmg2mz2Y3A6SllUx+dYz/IsKxZCzrqLC7xjNYT21+j1B7mJeKfZ1KJXU2tVIyy106NorCDLQo+69qzvbr1N+CXqLP99618NpW/O0kw9YqjLoriY/1yWJ/lf52WF/F/DR6I87+yQPCSsHeshuU8a7erB9GwsfZfF4VCEd62pNTkd6k/b5zAn1cXJ/hiFKRsdl6pt13kyPMXS1Mcv9BgWJ9WGyrse3GHtLJWpTD5xvdzMef69WRlq9JjyyPP0+Cn/Mt+c5n9d5sj/NRz//y9bUVtiTYw4AgAAAAAAAAAAAAAAAAD8P1/OvyKHACgAAA==",
+  "drift_ui_utf8": "stale synthetic UI\n",
+  "expected_installed_sha256": {
+    "alpha": "77b8d428658dd62669f48928013cd3b30d6b37987c010166e979a73ec554db9c",
+    "plugin.json": "5c9ff1ba8eae7001c560589f754656a7e2f781f38761a73ebd078558f5eb2c99",
+    "ui/index.txt": "b8a1f9c5226ad1d5d1a37046740064e1daca723028772da1e17566b882e3eaa6"
+  },
+  "lock_yaml": "{\"version\":1,\"source_manifest_sha256\":\"9f16baf0a399056e89b7de9dc05e6250010ca8df2c08f769fc73dae56e9c297d\",\"lockfile_sha256\":\"939c0d1cccd57c638b21cabc944f7d13350f48ea18d097911d03911133c11d6c\",\"plugins\":{\"alpha\":{\"version\":\"1.0.0\",\"source\":\"https://registry.invalid/alpha\",\"platforms\":{\"linux-amd64\":{\"url\":\"https://registry.invalid/alpha/v1.0.0/alpha-linux-amd64.tar.gz\",\"sha256\":\"1643fa925857d49db09effe52b0014213b65e8380cea980114684ca40be8a8b0\"}}}}}",
+  "manifest_yaml": "{\"version\":1,\"plugins\":[{\"name\":\"alpha\",\"version\":\"1.0.0\",\"source\":\"https://registry.invalid/alpha\"}]}",
+  "receipt_canonical_utf8": "{\"consumer\":\"fixture\",\"issuer\":\"fixture-release-authority\",\"operation\":\"install\",\"platform\":\"linux-amd64\",\"plugins\":[{\"asset\":{\"filename\":\"alpha-linux-amd64.tar.gz\",\"id\":\"101\",\"sha256\":\"1643fa925857d49db09effe52b0014213b65e8380cea980114684ca40be8a8b0\",\"size\":\"319\",\"url\":\"https://registry.invalid/alpha/v1.0.0/alpha-linux-amd64.tar.gz\"},\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"compatibility\":\"approved\",\"executable_member\":\"alpha-linux-amd64/alpha\",\"immutable\":true,\"installed_name\":\"alpha\",\"name\":\"alpha\",\"release_id\":\"91\",\"repository\":\"example/alpha\",\"repository_id\":\"17\",\"role\":\"plugin\",\"source\":\"https://registry.invalid/alpha\",\"tag\":\"v1.0.0\",\"verification\":\"none-requested\",\"version\":\"1.0.0\",\"visibility\":\"public\"}],\"policy_revision\":\"r1\",\"schema\":\"plugin-release-receipt.v1\"}",
+  "scope": "Single public synthetic archive, retained bytes only. The test harness pins the receipt independently. The compatibility verdict is synthetic. Installed hashes exclude generated metadata."
+}
