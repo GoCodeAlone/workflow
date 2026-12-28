@@ -1,11 +1,5 @@
 [
   {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "contextSHA256": "9e4088e3a5fedcd03a34de005765a9bb768d26537e5da4be1d5754a3be492d1c",
-    "state": "active",
-    "presence": "present"
-  },
-  {
     "path": ".github/workflows/cross-plugin-build-test.yml",
     "contextSHA256": "a27b51b12443ad48839aaee1f6175464ce7e774e86ced8071e6604a0e156c2b0",
     "state": "active",
@@ -118,11 +112,6 @@
     "presence": "present"
   },
   {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "state": "staged",
-    "presence": "absent"
-  },
-  {
     "path": ".github/workflows/ci.yml",
     "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
     "state": "active",
@@ -133,5 +122,10 @@
     "contextSHA256": "4b67ea0cc4039186fc91aaf5c24933ac25fc982f4f23d1d247422fe6c61812fc",
     "state": "active",
     "presence": "present"
+  },
+  {
+    "path": ".github/workflows/copilot-setup-steps.yml",
+    "state": "active",
+    "presence": "absent"
   }
 ]

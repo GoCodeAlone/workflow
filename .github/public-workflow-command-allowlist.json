@@ -1,53 +1,5 @@
 [
   {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "command": "echo",
-    "statementSHA256": "029d90f82b2e768d7b6c85781af08aa9fc2f20ce52ba13047833f636d6a3170c",
-    "contextSHA256": "9e4088e3a5fedcd03a34de005765a9bb768d26537e5da4be1d5754a3be492d1c",
-    "state": "active",
-    "rationale": "Exact reviewed echo statement for copilot-setup-steps.yml automation."
-  },
-  {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "command": "echo",
-    "statementSHA256": "5040ee4f5cf51d4a1f7af242edd29822fe81365d6f2de84e5ec7b0d72fd26128",
-    "contextSHA256": "9e4088e3a5fedcd03a34de005765a9bb768d26537e5da4be1d5754a3be492d1c",
-    "state": "active",
-    "rationale": "Exact reviewed echo statement for copilot-setup-steps.yml automation."
-  },
-  {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "command": "go",
-    "statementSHA256": "26041f77388bcaa32465908b060d7476b5114371241c1c195ef74b70d2252995",
-    "contextSHA256": "9e4088e3a5fedcd03a34de005765a9bb768d26537e5da4be1d5754a3be492d1c",
-    "state": "active",
-    "rationale": "Exact reviewed go statement for copilot-setup-steps.yml automation."
-  },
-  {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "command": "go",
-    "statementSHA256": "42a8263a643ccbe692d70752ffdd8cea328fc2d3190677df1485ee06f55b350a",
-    "contextSHA256": "9e4088e3a5fedcd03a34de005765a9bb768d26537e5da4be1d5754a3be492d1c",
-    "state": "active",
-    "rationale": "Exact reviewed go statement for copilot-setup-steps.yml automation."
-  },
-  {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "command": "go",
-    "statementSHA256": "c723f65692c39b2622d781ca9baba3bdae3a28febc71b864e864abb41bdb879e",
-    "contextSHA256": "9e4088e3a5fedcd03a34de005765a9bb768d26537e5da4be1d5754a3be492d1c",
-    "state": "active",
-    "rationale": "Exact reviewed go statement for copilot-setup-steps.yml automation."
-  },
-  {
-    "path": ".github/workflows/copilot-setup-steps.yml",
-    "command": "golangci-lint",
-    "statementSHA256": "8480be014e89507a321d566e76f93c96dd3781212c961d95f4626eda20bfb6d7",
-    "contextSHA256": "9e4088e3a5fedcd03a34de005765a9bb768d26537e5da4be1d5754a3be492d1c",
-    "state": "active",
-    "rationale": "Exact reviewed golangci-lint statement for copilot-setup-steps.yml automation."
-  },
-  {
     "path": ".github/workflows/cross-plugin-build-test.yml",
     "command": "cd",
     "statementSHA256": "18620c11782873c9875d5463e213aa7b1512e22d3312c1282d0aa64d594ff573",
