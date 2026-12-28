@@ -112,24 +112,6 @@
     "presence": "present"
   },
   {
-    "path": ".github/workflows/release-tag-canary.yml",
-    "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
-    "state": "active",
-    "presence": "present"
-  },
-  {
-    "path": ".github/workflows/ci.yml",
-    "contextSHA256": "069bd1f719832b8a400e6feb03d714ed5f91cadcb7b925bd977cc81e8aca17d4",
-    "state": "active",
-    "presence": "present"
-  },
-  {
-    "path": ".github/workflows/release-tag-canary.yml",
-    "contextSHA256": "d1a089ddeb4fcb99204cfb966e410e36b2e6564b5a19e3d7474806898be12a4b",
-    "state": "staged",
-    "presence": "present"
-  },
-  {
     "path": ".github/workflows/benchmark.yml",
     "contextSHA256": "696ecdd648d6dafeae177afcfc727d0aa3545dbfec16460b665fbc7de6bb8a81",
     "state": "staged",
@@ -139,5 +121,17 @@
     "path": ".github/workflows/copilot-setup-steps.yml",
     "state": "staged",
     "presence": "absent"
+  },
+  {
+    "path": ".github/workflows/ci.yml",
+    "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
+    "state": "active",
+    "presence": "present"
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "4b67ea0cc4039186fc91aaf5c24933ac25fc982f4f23d1d247422fe6c61812fc",
+    "state": "active",
+    "presence": "present"
   }
 ]
