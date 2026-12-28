@@ -1,0 +1,135 @@
+{
+  "scope": "Workspace #414 pending strict cases. No strict admission API, issuer binding or CLI opt-in exists at a1670c7d. Current control tests cover separate legacy and byte-level behavior only.",
+  "cases_from": "Workspace #414 reviewed matrix, narrowed to retained or public mock only. Private remote is always refused, including the previously deferred positive row.",
+  "harness_policy": {
+    "access": "retained-only",
+    "authorized_receipt_sha256": "fdc1fb3c0599d1cec42aaada5b6fe51b550507bad7dc1d584cd2a8c1106e46c5",
+    "consumer": "fixture",
+    "operation": "install",
+    "pinned_issuer": "fixture-release-authority",
+    "platform": "linux-amd64",
+    "revision": "r1"
+  },
+  "preconditions": {
+    "all": "Use fresh synthetic fixtures per adapter. Start from the named fixture and apply only the listed variant. Keep all unrelated approvals valid. Pin receipt changes independently in the test harness. No issuer discovery, private resolver, external network or ambient configuration.",
+    "single": "Fresh copy of retained.json. The harness supplies the policy independently of the project. Target linux-amd64. No network, discovery or ambient configuration. Preserve both project files.",
+    "private": "Single with private visibility and requested remote delivery in place of retained bytes. Synthetic policy marks the exact consumer, repository, release and asset read approved unless the case says absent. These are inert input facts only. No remote grant or transport is configured.",
+    "pair": "Extend single with beta at a distinct installed path after alpha. Use an independently approved second synthetic record and matching manifest and lock. Regenerate both project digests. The single-plugin receipt alone never authorizes this pair.",
+    "prior": "Previous selected entries plus an unrelated plugin are present. Snapshot the complete tree before each invocation.",
+    "warm": "Prior alpha matches retained.json including the separate generated receipt except for ui/index.txt, which contains drift_ui_utf8. Record this state before invocation."
+  },
+  "adapters": {
+    "semantic": [
+      "typed Go",
+      "raw manifest and lock YAML",
+      "plugin install --locked",
+      "plugin ci"
+    ],
+    "execution": [
+      "plugin install --locked",
+      "plugin ci"
+    ]
+  },
+  "observations": {
+    "refuse": {
+      "outcome": "refuse",
+      "plan": false,
+      "resolver_calls": 0,
+      "source_reads_after_input_capture": 0,
+      "network_attempts": 0,
+      "stage_creations": 0,
+      "output_writes": 0,
+      "success_receipts": 0,
+      "previous_tree": "unchanged",
+      "project_files": "unchanged"
+    },
+    "restore": {
+      "outcome": "fail",
+      "network_attempts": 0,
+      "success_receipts": 0,
+      "previous_tree": "restored in full",
+      "project_files": "unchanged",
+      "payload": "Both replacements were staged and renamed. Compare the restored tree with the independent prior snapshot."
+    },
+    "warm": {
+      "outcome": "success",
+      "network_attempts": 0,
+      "project_files": "unchanged",
+      "payload": "Rematerialize from the size and SHA-256 verified retained archive. Check every packaged path and byte in stage and final tree, including ui/index.txt, and check generated metadata separately. Preserve unrelated entries."
+    }
+  },
+  "cases": [
+    {
+      "id": "private-exact-remote",
+      "fixture": "private",
+      "initial_tree": "prior",
+      "variant": "Private remote asset with otherwise complete synthetic approval. No private remote acquisition in this slice.",
+      "adapters": "semantic",
+      "phase": "admission",
+      "expect": "refuse"
+    },
+    {
+      "id": "private-scope-absent",
+      "fixture": "private",
+      "initial_tree": "prior",
+      "variant": "Private remote asset without separate scope.",
+      "adapters": "semantic",
+      "phase": "admission",
+      "expect": "refuse"
+    },
+    {
+      "id": "platform",
+      "fixture": "single",
+      "initial_tree": "prior",
+      "variant": "Request linux-arm64 with only linux-amd64 approved.",
+      "adapters": "semantic",
+      "phase": "admission",
+      "expect": "refuse"
+    },
+    {
+      "id": "issuer",
+      "fixture": "single",
+      "initial_tree": "prior",
+      "variant": "Trusted policy pins a different issuer. Project digests and receipt are unchanged.",
+      "adapters": "semantic",
+      "phase": "admission",
+      "expect": "refuse"
+    },
+    {
+      "id": "policy-root",
+      "fixture": "single",
+      "initial_tree": "prior",
+      "variant": "No out-of-band policy, even though the receipt asserts approval.",
+      "adapters": "semantic",
+      "phase": "admission",
+      "expect": "refuse"
+    },
+    {
+      "id": "last-entry",
+      "fixture": "pair",
+      "initial_tree": "prior",
+      "variant": "Alpha matches. Beta approval covers only linux-arm64. Refuse before acquiring alpha.",
+      "adapters": "semantic",
+      "phase": "admission",
+      "expect": "refuse"
+    },
+    {
+      "id": "final-ui",
+      "fixture": "pair",
+      "initial_tree": "prior",
+      "variant": "Final readback of a packaged UI asset disagrees after both candidates are renamed.",
+      "adapters": "execution",
+      "phase": "final_readback",
+      "expect": "restore"
+    },
+    {
+      "id": "warm-drift-ui",
+      "fixture": "single",
+      "initial_tree": "warm",
+      "variant": "Only the prior packaged UI file drifted. Use approved retained bytes, without a remote read.",
+      "adapters": "execution",
+      "phase": "final_readback",
+      "expect": "warm"
+    }
+  ]
+}

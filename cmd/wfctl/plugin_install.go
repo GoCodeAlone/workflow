@@ -101,7 +101,18 @@ func runPluginInstall(args []string) error {
 
 // Pins are supplied only by an outer locked installation transaction.
 func runPluginInstallWithPins(args []string, pins *lockedDependencyPins) error {
+	return runPluginInstallMode(args, pins, nil)
+}
+
+func runPluginInstallMode(args []string, pins *lockedDependencyPins, pre *pluginLockPreflight) error {
 	fs := flag.NewFlagSet("plugin install", flag.ContinueOnError)
+	if pre != nil {
+		pre.plan = nil
+		fs.SetOutput(io.Discard)
+		if pins != nil || len(args) != 1 || args[0] != "--locked" {
+			return config.ErrWfctlLockInput
+		}
+	}
 	var pluginDirVal string
 	var global bool
 	fs.StringVar(&pluginDirVal, "plugin-dir", defaultDataDir, "Plugin directory")
@@ -131,6 +142,9 @@ func runPluginInstallWithPins(args []string, pins *lockedDependencyPins) error {
 	}
 	if err := fs.Parse(parsedArgs); err != nil {
 		return err
+	}
+	if pre != nil {
+		return pre.admit()
 	}
 	pluginDirVal = resolvePluginDir(pluginDirVal, global)
 	if global {
@@ -329,7 +343,18 @@ func runPluginInstallWithPins(args []string, pins *lockedDependencyPins) error {
 }
 
 func runPluginCI(args []string) error {
+	return runPluginCIMode(args, nil)
+}
+
+func runPluginCIMode(args []string, pre *pluginLockPreflight) error {
 	fs := flag.NewFlagSet("plugin ci", flag.ContinueOnError)
+	if pre != nil {
+		pre.plan = nil
+		fs.SetOutput(io.Discard)
+		if len(args) != 0 {
+			return config.ErrWfctlLockInput
+		}
+	}
 	var pluginDirVal string
 	fs.StringVar(&pluginDirVal, "plugin-dir", defaultDataDir, "Plugin directory")
 	fs.StringVar(&pluginDirVal, "data-dir", defaultDataDir, "Plugin directory (deprecated, use -plugin-dir)")
@@ -348,12 +373,29 @@ func runPluginCI(args []string) error {
 		fs.Usage()
 		return fmt.Errorf("plugin ci does not accept plugin arguments")
 	}
+	if pre != nil {
+		return pre.admit()
+	}
 	restoreDownloadProgress := setDownloadProgressQuiet(*quiet)
 	defer restoreDownloadProgress()
 	if err := prepareProjectLockfileForInstall(*manifestPath, *lockPath, true, pluginLockCompatibilityOptions{}); err != nil {
 		return err
 	}
 	return installFromLockfileWithOptions(pluginDirVal, *cfgPath, *lockPath, true)
+}
+
+// A non-nil preflight stops at the plan. Its caller owns all three input
+// snapshots. No CLI flag constructs a policy or enables an installation.
+type pluginLockPreflight struct {
+	manifest, lock []byte
+	admission      config.WfctlLockAdmission
+	plan           *config.WfctlLockPlan
+}
+
+func (pre *pluginLockPreflight) admit() error {
+	var err error
+	pre.plan, err = config.AdmitWfctlLockBytes(pre.manifest, pre.lock, pre.admission)
+	return err
 }
 
 func prepareProjectLockfileForInstall(manifestPath, lockPath string, locked bool, compatOpts pluginLockCompatibilityOptions) error {
