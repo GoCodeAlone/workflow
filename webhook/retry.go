@@ -133,10 +133,12 @@ func (rm *RetryManager) Send(ctx context.Context, url string, payload []byte, he
 
 // Replay retries a dead-lettered delivery.
 func (rm *RetryManager) Replay(ctx context.Context, id string) (*Delivery, error) {
-	delivery, ok := rm.store.Remove(id)
-	if !ok {
-		return nil, fmt.Errorf("dead letter %q not found", id)
+	delivery, claim, err := rm.store.beginReplay(id)
+	if err != nil {
+		return nil, err
 	}
+	var failed *Delivery
+	defer func() { rm.store.finishReplay(id, claim, failed) }()
 
 	delivery.Status = StatusPending
 	delivery.Attempts = 0
@@ -146,7 +148,7 @@ func (rm *RetryManager) Replay(ctx context.Context, id string) (*Delivery, error
 	if err := rm.deliver(ctx, delivery); err != nil {
 		delivery.Status = StatusDeadLetter
 		delivery.LastError = err.Error()
-		rm.store.Add(delivery)
+		failed = delivery
 		return delivery, err
 	}
 
