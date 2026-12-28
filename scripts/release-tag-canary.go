@@ -20,7 +20,7 @@ import (
 const repository = "/repos/GoCodeAlone/workflow"
 const repositoryID int64 = 960233419
 const workflowID int64 = 174088487
-const ciDigest = "5d9762db51305bb9f3b01ed1280a7aa0674cc679f00a3cbdd9187a4a75aa504e"
+const ciDigest = "8dc7b42f692365f21176e2c5392b35252c54e1b3e08e5905b7b66185d1852fe2"
 
 var errRefused = errors.New("canary verification refused; no automatic retry")
 var requiredJobs = []string{"Go Mod Tidy", "Go Tests", "Build", "UI Tests", "Public Workflow Policy", "Test (Go 1.27.2)", "Test (Go 1.27.4)", "PostgreSQL race (PG 16)"}

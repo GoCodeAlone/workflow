@@ -161,7 +161,7 @@ func (s *TypedStepInstance[C, I, O]) executeTyped(ctx context.Context, req *pb.E
 		return &pb.ExecuteStepResponse{Error: err.Error()}, nil //nolint:nilerr // app error in response field
 	}
 
-	result, err := s.handler(ctx, TypedStepRequest[C, I]{
+	result, err := s.handler(recordProviderContext(ctx), TypedStepRequest[C, I]{
 		Config:      config,
 		Input:       input,
 		TriggerData: structToMap(req.TriggerData),
@@ -170,7 +170,7 @@ func (s *TypedStepInstance[C, I, O]) executeTyped(ctx context.Context, req *pb.E
 		Metadata:    structToMap(req.Metadata),
 	})
 	if err != nil {
-		return &pb.ExecuteStepResponse{Error: err.Error()}, nil //nolint:nilerr // app error in response field
+		return recordStepApplicationError(ctx, req, err), nil //nolint:nilerr // app error in response field
 	}
 	if result == nil {
 		return &pb.ExecuteStepResponse{}, nil

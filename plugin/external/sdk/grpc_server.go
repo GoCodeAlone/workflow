@@ -572,9 +572,9 @@ func (s *grpcServer) ExecuteStep(ctx context.Context, req *pb.ExecuteStepRequest
 		stepOutputs[k] = structToMap(v)
 	}
 
-	result, err := inst.Execute(ctx, structToMap(req.TriggerData), stepOutputs, structToMap(req.Current), structToMap(req.Metadata), structToMap(req.Config))
+	result, err := inst.Execute(recordProviderContext(ctx), structToMap(req.TriggerData), stepOutputs, structToMap(req.Current), structToMap(req.Metadata), structToMap(req.Config))
 	if err != nil {
-		return &pb.ExecuteStepResponse{Error: err.Error()}, nil //nolint:nilerr // app error in response field
+		return recordStepApplicationError(ctx, req, err), nil //nolint:nilerr // app error in response field
 	}
 
 	output, encErr := mapToStruct(result.Output)
