@@ -381,7 +381,7 @@ func TestPipelineRecordHostSDK(t *testing.T) {
 				config = "external.yaml"
 			}
 			stdout, stderr, runErr := runPipelineRecordHost(t, binary, filepath.Join("testdata/pipeline-record", config), pluginDir,
-				"--var", "mode="+tc.mode, "--var", "audit_path="+auditPath, "--input", `{"marker":"fixture-input-canary"}`)
+				"--plugin-output-completion", "--var", "mode="+tc.mode, "--var", "audit_path="+auditPath, "--input", `{"marker":"fixture-input-canary"}`)
 			audit := readPipelineRecordHostAudit(t, auditPath, tc.mode, stdout, stderr)
 			if tc.late {
 				armed := readPipelineRecordHostAudit(t, auditPath+".armed", "arm-late-stdout", stdout, stderr)
@@ -456,7 +456,7 @@ func TestPipelineRecordHostSDK(t *testing.T) {
 				executePath := filepath.Join(caseRoot, "sdk-execution.jsonl")
 				t.Setenv("WFCTL_RECORD_FIXTURE_STARTUP", startupPath)
 				stdout, stderr, runErr := runPipelineRecordHost(t, binary, "testdata/pipeline-record/external.yaml", casePlugins,
-					"--var", "mode=success", "--var", "audit_path="+executePath)
+					"--plugin-output-completion", "--var", "mode=success", "--var", "audit_path="+executePath)
 				readPipelineRecordHostAudit(t, startupPath, "startup", stdout, stderr, tc.installed)
 				if _, err := os.Stat(executePath); !errors.Is(err, os.ErrNotExist) {
 					t.Fatalf("runtime identity/catalog denial allowed step execution: %v", err)
@@ -488,7 +488,7 @@ func runPipelineRecordHostComposite(t *testing.T, binary, pluginDir, name, confi
 				t.Fatal(err)
 			}
 			stdout, stderr, runErr := runPipelineRecordHost(t, binary, filepath.Join("testdata/pipeline-record", config), pluginDir,
-				"--var", "audit_path="+auditPath, "--input", string(input))
+				"--plugin-output-completion", "--var", "audit_path="+auditPath, "--input", string(input))
 			audits := readPipelineRecordHostAudits(t, auditPath, stdout, stderr)
 			wantAudits, wantOutput := pipelineRecordHostCompositeExpectations(t, name, poolName, marker, pool)
 			if name == "foreach" || name == "parallel" {
@@ -923,7 +923,7 @@ func TestPipelineRecordHostCleanupMatrix(t *testing.T) {
 			}
 			beforeAudit, afterAudit := filepath.Join(caseRoot, "before.jsonl"), filepath.Join(caseRoot, "after.jsonl")
 			parent := startPipelineRecordHost(t, caseRoot, binary, "testdata/pipeline-record/cleanup.yaml", pluginDir,
-				"--var", "before_mode="+beforeMode, "--var", "after_mode="+afterMode,
+				"--plugin-output-completion", "--var", "before_mode="+beforeMode, "--var", "after_mode="+afterMode,
 				"--var", "before_audit="+beforeAudit, "--var", "after_audit="+afterAudit,
 				"--input", `{"marker":"fixture-input-canary"}`)
 			if tc.phase == "normal" {

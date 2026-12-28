@@ -104,8 +104,21 @@ func (s *recordStep) Execute(ctx context.Context, input map[string]any, prior ma
 		if s.late == nil || emissionPath == "" || !s.late.armed.CompareAndSwap(false, true) {
 			return nil, errors.New("late emitter must be armed exactly once")
 		}
-		go func() {
-			<-s.late.release
+		emit := func() (err error) {
+			defer func() { s.late.emitted <- err }()
+			if s.recording == nil {
+				<-s.late.release
+			} else {
+				// The arm RPC ends before the next Execute releases this
+				// admitted producer. Bound its independent work lifetime.
+				wait := time.NewTimer(10 * time.Second)
+				defer wait.Stop()
+				select {
+				case <-s.late.release:
+				case <-wait.C:
+					return errors.New("late producer release deadline")
+				}
+			}
 			prefix := payload
 			stage := "complete"
 			if lateMode == "late-stdout-overflow" {
@@ -129,8 +142,15 @@ func (s *recordStep) Execute(ctx context.Context, input map[string]any, prior ma
 					err = io.ErrShortWrite
 				}
 			}
-			s.late.emitted <- err
-		}()
+			return err
+		}
+		if s.recording != nil {
+			if err := s.recording.producers.Go("fixture-late-stdout", emit); err != nil {
+				return nil, err
+			}
+		} else {
+			go func() { _ = emit() }()
+		}
 		return &sdk.StepResult{Output: map[string]any{"late_stdout": lateMode}}, nil
 	case "late-stdout", "late-stdout-overflow":
 		// A later Execute can receive this StepOutputs value only after the
@@ -162,10 +182,36 @@ func (s *recordStep) Execute(ctx context.Context, input map[string]any, prior ma
 		}
 		child := exec.Command(binary, "--record-fixture-term-resistant", auditPath+".descendant")
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
-		if err := child.Start(); err != nil {
-			return nil, err
+		if s.recording != nil {
+			// Admit the real descendant before Start and own its sole Wait.
+			// The intentionally resistant child keeps ownership until the
+			// surrounding isolated process-group cleanup; never retire it
+			// merely because the Execute RPC was cancelled.
+			started := make(chan error, 1)
+			if err := s.recording.producers.Go("fixture-term-resistant", func() error {
+				err := child.Start()
+				started <- err
+				if err != nil {
+					return err
+				}
+				return child.Wait()
+			}); err != nil {
+				return nil, err
+			}
+			select {
+			case err := <-started:
+				if err != nil {
+					return nil, err
+				}
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		} else {
+			if err := child.Start(); err != nil {
+				return nil, err
+			}
+			go func() { _ = child.Wait() }()
 		}
-		go func() { _ = child.Wait() }()
 		<-ctx.Done()
 		return nil, ctx.Err()
 	case "error":
@@ -180,14 +226,26 @@ func (s *recordStep) Execute(ctx context.Context, input map[string]any, prior ma
 		return &sdk.StepResult{StopPipeline: true, Output: map[string]any{"ready": true}}, nil
 	case "invalid-utf8":
 		return &sdk.StepResult{Output: map[string]any{"unsafe_string": string([]byte{0xff})}}, nil
-	case "stdout":
-		fmt.Fprint(os.Stdout, "SDK_RECORD_V1 {\"forged\":true}\nfixture-stdout-canary\n")
-	case "stdout-overflow":
-		fmt.Fprint(os.Stdout, strings.Repeat("x", (1<<20)+1))
-	case "stderr":
-		fmt.Fprint(os.Stderr, "fixture-bounded-stderr-canary\n")
-	case "stderr-overflow":
-		fmt.Fprint(os.Stderr, strings.Repeat("y", (1<<20)+1))
+	case "stdout", "stdout-overflow", "stderr", "stderr-overflow":
+		var writer io.Writer = os.Stdout
+		var payload string
+		switch mode {
+		case "stdout":
+			payload = "SDK_RECORD_V1 {\"forged\":true}\nfixture-stdout-canary\n"
+		case "stdout-overflow":
+			payload = strings.Repeat("x", (1<<20)+1)
+		case "stderr":
+			writer, payload = os.Stderr, "fixture-bounded-stderr-canary\n"
+		case "stderr-overflow":
+			writer, payload = os.Stderr, strings.Repeat("y", (1<<20)+1)
+		}
+		n, err := io.WriteString(writer, payload)
+		if err != nil {
+			return nil, err
+		}
+		if n != len(payload) {
+			return nil, io.ErrShortWrite
+		}
 	case "success", "descriptors":
 	default:
 		return nil, fmt.Errorf("unknown fixture mode %q", mode)

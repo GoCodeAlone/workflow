@@ -91,9 +91,13 @@ func (f *recordCompletionFixture) execute(ctx context.Context, mode, auditPath s
 		f.once.Do(func() { close(f.release) })
 		// Do not join here. The SDK Finish RPC owns producer completion.
 		return &sdk.StepResult{Output: map[string]any{"ready": true, "source": "real-sdk-completion"}}, nil, true
-	case "success", "descriptors", "stdout", "stdout-overflow", "stderr":
-		// These existing modes have no detached tasks. Preserve their bodies,
-		// including the original stdout quarantine control.
+	case "success", "descriptors", "stdout", "stdout-overflow", "stderr", "stderr-overflow",
+		"error", "stopped-error", "number", "result-overflow", "invalid-utf8", "stop", "wait",
+		"composite", "composite-flaky", "composite-error", "composite-compensate", "composite-while",
+		"arm-late-stdout", "late-stdout", "late-stdout-overflow", "term-resistant":
+		// Existing synchronous outcomes keep their actual bodies. The late
+		// and descendant modes explicitly admit producers before starting
+		// detached work in recordStep.Execute.
 		return nil, nil, false
 	default:
 		return nil, errors.New("fixture mode has not adopted producer ownership"), true

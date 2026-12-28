@@ -458,7 +458,7 @@ func TestPipelineRecordDiagnosticsActualParentChildSignal(t *testing.T) {
 	t.Setenv(pipelineRecordDiagnosticEnv, "1")
 	audit := filepath.Join(root, "synthetic-sdk-ready")
 	process := startPipelineRecordHost(t, root, binary, "testdata/pipeline-record/external.yaml", pluginDir,
-		"--var", "mode=wait", "--var", "audit_path="+audit)
+		"--plugin-output-completion", "--var", "mode=wait", "--var", "audit_path="+audit)
 	entry := readPipelineRecordHostEntry(t, root)
 	if entry.Parent.PID != process.command.Process.Pid {
 		t.Fatal("synthetic journal belongs to a different record parent")
