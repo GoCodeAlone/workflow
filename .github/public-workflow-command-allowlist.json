@@ -3574,5 +3574,21 @@
     "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
     "state": "staged",
     "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "command": "release-tag-canary.sh",
+    "statementSHA256": "14893c7db43ce4689b018e94730cb08c9c3cb77d5e1a99df7f945f2478edc9c9",
+    "contextSHA256": "4b67ea0cc4039186fc91aaf5c24933ac25fc982f4f23d1d247422fe6c61812fc",
+    "state": "staged",
+    "rationale": "Exact fixed canary verifier/create invocation; no arbitrary command or tag input."
+  },
+  {
+    "path": ".github/workflows/release-tag-canary.yml",
+    "command": "release-tag-canary.sh",
+    "statementSHA256": "ecafc54b0f371b15b5e4d93d853fb2e8a0d572af7c33f2c94d99a11e371ffe56",
+    "contextSHA256": "4b67ea0cc4039186fc91aaf5c24933ac25fc982f4f23d1d247422fe6c61812fc",
+    "state": "staged",
+    "rationale": "Exact fixed canary verifier/create invocation; no arbitrary command or tag input."
   }
 ]
