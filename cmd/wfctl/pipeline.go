@@ -117,7 +117,7 @@ func runPipelineRun(args []string) error {
 	resultStep := fs.String("result-step", "", "Literal reachable result step for record output")
 	recordPrefix := fs.String("record-prefix", "", "Success record prefix")
 	errorPrefix := fs.String("error-prefix", "", "Error record prefix")
-	completePluginOutput := fs.Bool("plugin-output-completion", false, "Require opt-in SDK producer sealing and direct process output completion (record mode only)")
+	completePluginOutput := fs.Bool("plugin-output-completion", false, "Required when record mode selects external plugins; require SDK producer sealing and direct process output completion")
 	var vars stringSliceFlag
 	fs.Var(&vars, "var", "Variable in key=value format (repeatable)")
 	fs.Usage = func() {
