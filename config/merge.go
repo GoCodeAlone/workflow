@@ -22,6 +22,8 @@ func DeepMergeConfigs(base, override *WorkflowConfig) *WorkflowConfig {
 		Variables: mergeVariableConfigs(base.Variables, override.Variables, true),
 		ConfigDir: base.ConfigDir,
 	}
+	result.retainModuleGraph(base)
+	result.retainModuleGraph(override)
 	if override.ConfigDir != "" {
 		result.ConfigDir = override.ConfigDir
 	}
@@ -148,6 +150,7 @@ func copyVariableConfig(cfg *VariablesConfig) *VariablesConfig {
 // Modules are appended. Workflows and triggers are merged without
 // overwriting existing keys.
 func MergeConfigs(primary, fragment *WorkflowConfig) {
+	primary.retainModuleGraph(fragment)
 	primary.Modules = append(primary.Modules, fragment.Modules...)
 
 	if len(fragment.Workflows) > 0 {

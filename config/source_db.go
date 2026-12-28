@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"sync"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // DBConfigStore is the database interface needed by DatabaseSource.
@@ -84,7 +82,7 @@ func (s *DatabaseSource) refresh(ctx context.Context) (*WorkflowConfig, error) {
 	}
 
 	var cfg WorkflowConfig
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	if err := decodeWorkflow(data, &cfg); err != nil {
 		return nil, fmt.Errorf("db source: parse config %q: %w", s.key, err)
 	}
 

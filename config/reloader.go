@@ -68,6 +68,9 @@ func (r *ConfigReloader) SetReconfigurer(reconfigurer ModuleReconfigurer) {
 // The mutex is held only while reading/writing internal state, never during
 // external callbacks (fullReloadFn, ReconfigureModules) to avoid deadlocks.
 func (r *ConfigReloader) HandleChange(evt ConfigChangeEvent) error {
+	if evt.Config.ModuleGraph != nil {
+		return errModuleGraph
+	}
 	r.mu.Lock()
 	current := r.current
 	reloadFn := r.fullReloadFn

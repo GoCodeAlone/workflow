@@ -42,7 +42,7 @@ func LoadApplicationConfig(filepath string) (*ApplicationConfig, error) {
 	}
 
 	var cfg ApplicationConfig
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	if err := decodeWorkflow(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse application config file: %w", err)
 	}
 
@@ -145,6 +145,7 @@ type PluginsConfig struct {
 // WorkflowConfig represents the overall configuration for the workflow engine
 type WorkflowConfig struct {
 	Imports        []string                      `json:"imports,omitempty" yaml:"imports,omitempty"`
+	ModuleGraph    *ModuleGraph                  `json:"moduleGraph,omitempty" yaml:"moduleGraph,omitempty"`
 	Modules        []ModuleConfig                `json:"modules" yaml:"modules"`
 	Workflows      map[string]any                `json:"workflows" yaml:"workflows"`
 	Triggers       map[string]any                `json:"triggers" yaml:"triggers"`
@@ -239,7 +240,7 @@ func loadFromFileWithImports(filepath string, seen map[string]bool) (*WorkflowCo
 	}
 
 	var cfg WorkflowConfig
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	if err := decodeWorkflow(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
 	}
 
@@ -712,7 +713,7 @@ func appendMissingCIAssets(current, imported []CIAssetTarget) []CIAssetTarget {
 // to resolve relative import paths against.
 func LoadFromBytes(data []byte) (*WorkflowConfig, error) {
 	var cfg WorkflowConfig
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	if err := decodeWorkflow(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config bytes: %w", err)
 	}
 	warnIfInlinePluginVersions(&cfg)
@@ -724,7 +725,7 @@ func LoadFromBytes(data []byte) (*WorkflowConfig, error) {
 // no file path context to resolve relative import paths against.
 func LoadFromString(yamlContent string) (*WorkflowConfig, error) {
 	var cfg WorkflowConfig
-	if err := yaml.Unmarshal([]byte(yamlContent), &cfg); err != nil {
+	if err := decodeWorkflow([]byte(yamlContent), &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config string: %w", err)
 	}
 	warnIfInlinePluginVersions(&cfg)

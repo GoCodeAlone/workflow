@@ -40,6 +40,7 @@ type ServiceIODef struct {
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	Description string `json:"description,omitempty"`
+	HandleID    string `json:"handleId,omitempty" yaml:"handleId,omitempty"`
 }
 
 // AttachSpec declares how a module attaches to another (Category A): To = target
