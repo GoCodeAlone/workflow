@@ -142,6 +142,7 @@ func (rm *RetryManager) Replay(ctx context.Context, id string) (*Delivery, error
 
 	delivery.Status = StatusPending
 	delivery.Attempts = 0
+	delivery.LastAttempt = nil
 	delivery.LastError = ""
 	delivery.StatusCode = 0
 
@@ -159,10 +160,6 @@ func (rm *RetryManager) deliver(ctx context.Context, d *Delivery) error {
 	var lastErr error
 
 	for attempt := 0; attempt <= rm.config.MaxRetries; attempt++ {
-		d.Attempts = attempt + 1
-		now := time.Now()
-		d.LastAttempt = &now
-
 		if attempt > 0 {
 			backoff := rm.backoff(attempt)
 			select {
@@ -172,6 +169,13 @@ func (rm *RetryManager) deliver(ctx context.Context, d *Delivery) error {
 			}
 		}
 
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Record an initiated delivery operation, not a scheduled retry.
+		d.Attempts = attempt + 1
+		now := time.Now()
+		d.LastAttempt = &now
 		err := rm.doSend(ctx, d)
 		if err == nil {
 			t := time.Now()
