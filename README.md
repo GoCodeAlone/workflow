@@ -5,7 +5,7 @@
 [![Built on Modular](https://img.shields.io/badge/Built%20on-GoCodeAlone%2Fmodular-green)](https://github.com/GoCodeAlone/modular)
 [![Go Reference](https://pkg.go.dev/badge/github.com/GoCodeAlone/workflow.svg)](https://pkg.go.dev/github.com/GoCodeAlone/workflow)
 
-A production-grade, configuration-driven workflow orchestration engine built on [GoCodeAlone/modular](https://github.com/GoCodeAlone/modular) v1.12.3. Define entire applications in YAML -- from API servers to multi-service chat platforms -- with 90+ module types, dynamic hot-reload, AI-powered generation, and a visual builder UI.
+A production-grade, configuration-driven workflow orchestration engine built on [GoCodeAlone/modular](https://github.com/GoCodeAlone/modular) v1.16.0. Define entire applications in YAML -- from API servers to multi-service chat platforms -- with 90+ module types, dynamic hot-reload, AI-powered generation, and a visual builder UI.
 
 ## What It Does
 
@@ -356,7 +356,7 @@ requires a baseline with matching package, architecture, and CPU context.
 | Component | Technology |
 |-----------|-----------|
 | Language | Go 1.27 |
-| Framework | [GoCodeAlone/modular](https://github.com/GoCodeAlone/modular) v1.12.3 |
+| Framework | [GoCodeAlone/modular](https://github.com/GoCodeAlone/modular) v1.16.0 |
 | UI | React, ReactFlow, Zustand, Vite, TypeScript |
 | Hot-Reload | [Yaegi](https://github.com/traefik/yaegi) Go interpreter |
 | Messaging | Apache Kafka ([Sarama](https://github.com/IBM/sarama)), NATS, EventBus |

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Separate from the unchanged default-mode stdout contract.
+// Explicit completion is required for selected external record-mode plugins.
 func TestPipelineRecordHostCompletionStdout(t *testing.T) {
 	root := pipelineRecordHostTempDir(t)
 	binary := filepath.Join(root, "wfctl")

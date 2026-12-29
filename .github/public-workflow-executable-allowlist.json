@@ -48,62 +48,6 @@
     "rationale": "Exact paired collection/provenance helper; inert review inventory, not runtime authorization."
   },
   {
-    "path": "scripts/release-tag-canary.sh",
-    "workflowPath": ".github/workflows/release-tag-canary.yml",
-    "contextSHA256": "a7190225177fa0a2bb6f602340b613933048b1820d75cc94223b8aaabba97473",
-    "sha256": "09eaa837bed5e977eb71f275b6c4fb2e1f0ad540f1a137cb475de08a9a6ae3cf",
-    "state": "active",
-    "rationale": "Exact wrapper transitively pins standalone Go canary source."
-  },
-  {
-    "path": "scripts/audit-cloud-symbols.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "069bd1f719832b8a400e6feb03d714ed5f91cadcb7b925bd977cc81e8aca17d4",
-    "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
-    "path": "scripts/check-public-workflow-policy.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "069bd1f719832b8a400e6feb03d714ed5f91cadcb7b925bd977cc81e8aca17d4",
-    "sha256": "add66fb0a04fa2891652b4f7f12c38c7765c93945e0333ab6302d6ba6e3f1a25",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
-    "path": "scripts/test-audit-cloud-symbols.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "069bd1f719832b8a400e6feb03d714ed5f91cadcb7b925bd977cc81e8aca17d4",
-    "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
-    "path": "scripts/test-check-public-workflow-policy.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "069bd1f719832b8a400e6feb03d714ed5f91cadcb7b925bd977cc81e8aca17d4",
-    "sha256": "18357d489174ee021c5a90e75d1108576f9aa0d2506b193acfa3e56f82593703",
-    "state": "active",
-    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
-  },
-  {
-    "path": "scripts/test-postgres-race.sh",
-    "workflowPath": ".github/workflows/ci.yml",
-    "contextSHA256": "069bd1f719832b8a400e6feb03d714ed5f91cadcb7b925bd977cc81e8aca17d4",
-    "sha256": "dadf4603b3e73c1bbed9607e362a2ebfe56deee337fd2291710e5197e323915a",
-    "state": "active",
-    "rationale": "Reviewed native socket-only PostgreSQL fixture and exact no-skip race receipt gate; no Docker, provider authentication, or shared database."
-  },
-  {
-    "path": "scripts/release-tag-canary.sh",
-    "workflowPath": ".github/workflows/release-tag-canary.yml",
-    "contextSHA256": "d1a089ddeb4fcb99204cfb966e410e36b2e6564b5a19e3d7474806898be12a4b",
-    "sha256": "41e2461f85f58899cb25ab208161484a602dfccaba4d61c4829b3e5b84e00602",
-    "state": "staged",
-    "rationale": "Exact wrapper transitively pins standalone Go canary source."
-  },
-  {
     "path": "scripts/benchmark-pair.py",
     "workflowPath": ".github/workflows/benchmark.yml",
     "contextSHA256": "696ecdd648d6dafeae177afcfc727d0aa3545dbfec16460b665fbc7de6bb8a81",
@@ -118,5 +62,53 @@
     "sha256": "5cc11d1bb6ae726a8bb8bcd8fdd0ba0fb39063783d22966c27b301db56f371d1",
     "state": "staged",
     "rationale": "Exact reviewed synthetic benchmark contract fixture; no native workload, no provider credentials."
+  },
+  {
+    "path": "scripts/audit-cloud-symbols.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
+    "sha256": "d7511cd72bb72e0901d6f2746a82a47287c7c1a455d8ac730da6e917a2a5a485",
+    "state": "active",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/check-public-workflow-policy.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
+    "sha256": "add66fb0a04fa2891652b4f7f12c38c7765c93945e0333ab6302d6ba6e3f1a25",
+    "state": "active",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/test-audit-cloud-symbols.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
+    "sha256": "5d4beac29580146d71c8ca5650aad56c5ccf06f8cf23aac10da67ce502ae3459",
+    "state": "active",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/test-check-public-workflow-policy.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
+    "sha256": "18357d489174ee021c5a90e75d1108576f9aa0d2506b193acfa3e56f82593703",
+    "state": "active",
+    "rationale": "Stage the exact two-part CI test run, preserving both Go versions, full race testing and coverage. Adoption is separate."
+  },
+  {
+    "path": "scripts/test-postgres-race.sh",
+    "workflowPath": ".github/workflows/ci.yml",
+    "contextSHA256": "9957d1b63c8a99e8bd566cde2b873963fa4b39c0ecb8d59d62443819ae209bd7",
+    "sha256": "dadf4603b3e73c1bbed9607e362a2ebfe56deee337fd2291710e5197e323915a",
+    "state": "active",
+    "rationale": "Reviewed native socket-only PostgreSQL fixture and exact no-skip race receipt gate; no Docker, provider authentication, or shared database."
+  },
+  {
+    "path": "scripts/release-tag-canary.sh",
+    "workflowPath": ".github/workflows/release-tag-canary.yml",
+    "contextSHA256": "4b67ea0cc4039186fc91aaf5c24933ac25fc982f4f23d1d247422fe6c61812fc",
+    "sha256": "e8b32f739b4b7bd9ce6890a8df868981d547d255154646b9f14746cb7ec3d0d8",
+    "state": "active",
+    "rationale": "Exact wrapper transitively pins standalone Go canary source."
   }
 ]

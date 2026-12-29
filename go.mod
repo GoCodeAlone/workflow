@@ -13,16 +13,16 @@ require (
 	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/GoCodeAlone/go-plugin v1.8.0
-	github.com/GoCodeAlone/modular v1.15.0
-	github.com/GoCodeAlone/modular/modules/auth v1.21.1
-	github.com/GoCodeAlone/modular/modules/cache v1.20.1
-	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.1
-	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.1
-	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.1
+	github.com/GoCodeAlone/modular v1.16.0
+	github.com/GoCodeAlone/modular/modules/auth v1.25.0
+	github.com/GoCodeAlone/modular/modules/cache v1.20.3
+	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.3
+	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.3
+	github.com/GoCodeAlone/modular/modules/reverseproxy/v2 v2.13.3
 	github.com/GoCodeAlone/workflow-plugin-control-plane v0.1.0
 	github.com/GoCodeAlone/yaegi v0.17.2
 	github.com/IBM/sarama v1.50.3
-	github.com/alicebob/miniredis/v2 v2.39.0
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/cucumber/godog v0.16.0
 	github.com/expr-lang/expr v1.17.8
 	github.com/fsnotify/fsnotify v1.10.1
@@ -36,7 +36,7 @@ require (
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/itchyny/gojq v0.12.19
 	github.com/jackc/pgx/v5 v5.10.0
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/launchdarkly/go-sdk-common/v4 v4.0.0
 	github.com/launchdarkly/go-server-sdk/v7 v7.15.2
 	github.com/lib/pq v1.12.3

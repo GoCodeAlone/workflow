@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -21,6 +22,14 @@ type DeadLetterStats struct {
 type DeadLetterStore struct {
 	mu      sync.RWMutex
 	entries map[string]*Delivery
+	replays map[string]*deadLetterReplayClaim
+}
+
+// A claim belongs to the store (not a RetryManager), and is live only while
+// that exact detached replay is in flight. An Add publishes independent
+// successor custody even if a later Remove or Purge removes the successor.
+type deadLetterReplayClaim struct {
+	superseded bool
 }
 
 // NewDeadLetterStore creates a new empty DeadLetterStore.
@@ -35,6 +44,48 @@ func (s *DeadLetterStore) Add(d *Delivery) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entries[d.ID] = cloneDelivery(d)
+	if claim := s.replays[d.ID]; claim != nil {
+		claim.superseded = true
+	}
+}
+
+// beginReplay transfers an exact dead-letter entry into an in-flight claim.
+// The claim survives public Add, Remove and Purge and excludes only the same ID.
+func (s *DeadLetterStore) beginReplay(id string) (*Delivery, *deadLetterReplayClaim, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.replays[id] != nil {
+		return nil, nil, fmt.Errorf("dead letter %q replay in progress", id)
+	}
+	d, ok := s.entries[id]
+	if !ok {
+		return nil, nil, fmt.Errorf("dead letter %q not found", id)
+	}
+	if d.Status != StatusDeadLetter {
+		return nil, nil, fmt.Errorf("dead letter %q is not dead-lettered", id)
+	}
+	if s.replays == nil {
+		s.replays = make(map[string]*deadLetterReplayClaim)
+	}
+	claim := &deadLetterReplayClaim{}
+	s.replays[id] = claim
+	delete(s.entries, id)
+	return d, claim, nil
+}
+
+// finishReplay releases only the exact claim. On failure, restore a detached
+// record only when no independent Add superseded it. The caller's result
+// remains independent of the store, and public removal/purge is not undone.
+func (s *DeadLetterStore) finishReplay(id string, claim *deadLetterReplayClaim, failed *Delivery) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if claim == nil || s.replays[id] != claim {
+		return
+	}
+	delete(s.replays, id)
+	if failed != nil && !claim.superseded && s.entries[id] == nil {
+		s.entries[id] = cloneDelivery(failed)
+	}
 }
 
 // Get retrieves a detached delivery snapshot by ID.

@@ -1,8 +1,12 @@
 package cigen
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -10,7 +14,37 @@ const (
 	githubActionsScriptRef   = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0"
 	// #nosec G101 -- action commit SHA, not a credential.
 	githubActionsSetupWfctlRef = "GoCodeAlone/setup-wfctl@4a3e8d3ec34557eabe95a04e964f50e1d9d06ac1 # v1.1.5"
+	// #nosec G101 -- immutable public action revision.
+	githubActionsVerifiedWfctlRef = "GoCodeAlone/setup-wfctl@2e0915cc52dc050bd004dd2116ee151f5c243de7 # v1.3.0"
 )
+
+var wfctlDigestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+type ghaInstaller struct {
+	version, digest string
+}
+
+func ghaInstallerFor(p *CIPlan) (ghaInstaller, error) {
+	if p.WfctlSHA256 == nil && p.WfctlTarget == nil {
+		version := p.WfctlVersion
+		if version == "" {
+			version = "latest"
+		}
+		return ghaInstaller{version: version}, nil
+	}
+	if p.WfctlVersion == "" || semver.Canonical(p.WfctlVersion) != p.WfctlVersion {
+		return ghaInstaller{}, fmt.Errorf("wfctl installer requires a canonical release tag in wfctl_version")
+	}
+	var digest string
+	if err := json.Unmarshal(p.WfctlSHA256, &digest); err != nil || !wfctlDigestPattern.MatchString(digest) {
+		return ghaInstaller{}, fmt.Errorf("wfctl_sha256 must be a lowercase 64-digit hexadecimal digest")
+	}
+	var target map[string]string
+	if err := json.Unmarshal(p.WfctlTarget, &target); err != nil || len(target) != 2 || target["os"] != "linux" || target["arch"] != "amd64" {
+		return ghaInstaller{}, fmt.Errorf("wfctl_target must specify only linux OS and amd64 architecture")
+	}
+	return ghaInstaller{version: p.WfctlVersion, digest: digest}, nil
+}
 
 // RenderGitHubActions generates GitHub Actions workflow YAML files from a CIPlan.
 // It returns a map of relative paths to YAML content.
@@ -62,9 +96,9 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 	if runner == "" {
 		runner = "ubuntu-latest"
 	}
-	version := p.WfctlVersion
-	if version == "" {
-		version = "latest"
+	installer, err := ghaInstallerFor(p)
+	if err != nil {
+		return "", err
 	}
 
 	var b strings.Builder
@@ -96,7 +130,7 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 	fmt.Fprintf(&b, "    runs-on: %s\n", renderLiteralRunner(runner))
 	b.WriteString("    steps:\n")
 	writeCheckoutStep(&b)
-	writeSetupWfctlStep(&b, version)
+	installer.writeSteps(&b)
 	if p.PluginInstall {
 		writePluginInstallStep(&b, p)
 	}
@@ -119,7 +153,7 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 
 	// Apply jobs
 	if len(p.Phases) == 1 {
-		writeApplyJob(&b, "apply", p.Phases[0], nil, p, runner, version, branch)
+		writeApplyJob(&b, "apply", p.Phases[0], nil, p, runner, installer, branch)
 	} else {
 		// Multi-phase: apply-prereq then apply-deploy with needs
 		prevJob := ""
@@ -129,7 +163,7 @@ func renderGHAWorkflow(p *CIPlan, name string) (string, error) {
 			if i > 0 && prevJob != "" {
 				needs = &prevJob
 			}
-			writeApplyJob(&b, jobName, phase, needs, p, runner, version, branch)
+			writeApplyJob(&b, jobName, phase, needs, p, runner, installer, branch)
 			prevJob = jobName
 		}
 	}
@@ -159,12 +193,23 @@ func writeCheckoutStep(b *strings.Builder) {
 	fmt.Fprintf(b, "      - uses: %s\n", githubActionsCheckoutRef)
 }
 
-// writeSetupWfctlStep emits the setup-wfctl action step.
-func writeSetupWfctlStep(b *strings.Builder, version string) {
+func (i ghaInstaller) writeSteps(b *strings.Builder) {
+	ref := githubActionsSetupWfctlRef
+	if i.digest != "" {
+		ref = githubActionsVerifiedWfctlRef
+		b.WriteString("      - name: Check wfctl target\n")
+		b.WriteString("        shell: bash\n")
+		b.WriteString("        run: test \"$RUNNER_OS\" = Linux && test \"$RUNNER_ARCH\" = X64\n")
+	}
 	b.WriteString("      - name: Install wfctl\n")
-	fmt.Fprintf(b, "        uses: %s\n", githubActionsSetupWfctlRef)
+	fmt.Fprintf(b, "        uses: %s\n", ref)
 	b.WriteString("        with:\n")
-	fmt.Fprintf(b, "          version: '%s'\n", version)
+	fmt.Fprintf(b, "          version: '%s'\n", i.version)
+	if i.digest != "" {
+		fmt.Fprintf(b, "          expected-sha256: '%s'\n", i.digest)
+		b.WriteString("          use-cache: 'false'\n")
+		b.WriteString("          install-dir: '${{ runner.temp }}/wfctl-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}'\n")
+	}
 }
 
 // writePluginInstallStep emits a wfctl plugin install step.
@@ -176,7 +221,7 @@ func writePluginInstallStep(b *strings.Builder, p *CIPlan) {
 }
 
 // writeApplyJob emits a single apply job.
-func writeApplyJob(b *strings.Builder, jobName string, phase DeployPhase, needs *string, p *CIPlan, runner, version, branch string) {
+func writeApplyJob(b *strings.Builder, jobName string, phase DeployPhase, needs *string, p *CIPlan, runner string, installer ghaInstaller, branch string) {
 	fmt.Fprintf(b, "  %s:\n", jobName)
 	fmt.Fprintf(b, "    if: \"(github.event_name == 'push' && github.ref == 'refs/heads/%s') || github.event_name == 'workflow_dispatch'\"\n", branch)
 	if needs != nil {
@@ -200,7 +245,7 @@ func writeApplyJob(b *strings.Builder, jobName string, phase DeployPhase, needs 
 
 	b.WriteString("    steps:\n")
 	writeCheckoutStep(b)
-	writeSetupWfctlStep(b, version)
+	installer.writeSteps(b)
 	if p.PluginInstall {
 		b.WriteString("      - name: Install plugins\n")
 		fmt.Fprintf(b, "        run: wfctl plugin install --config '%s'\n", phase.ConfigPath)

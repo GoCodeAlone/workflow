@@ -3,11 +3,13 @@ package sdk
 import (
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
 
 	goplugin "github.com/GoCodeAlone/go-plugin"
+	pb "github.com/GoCodeAlone/workflow/plugin/external/proto"
 	"github.com/GoCodeAlone/workflow/plugin/external/recordsession"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -142,6 +144,93 @@ func (r *recordProducerLifecycle) Finish(ctx context.Context, req *wrapperspb.St
 	return wrapperspb.String(recordsession.Seal(binding)), nil
 }
 
+// recordStepOutcomeKey is process-private. One witness belongs to one admitted
+// ExecuteStep RPC, never to a plugin, handle, session, or error string.
+type recordStepOutcomeKey struct{}
+
+type recordStepOutcome struct {
+	mu       sync.Mutex
+	request  *pb.ExecuteStepRequest
+	response *pb.ExecuteStepResponse
+	text     string
+	invalid  bool
+	closed   bool
+}
+
+func recordStepOutcomeFromContext(ctx context.Context) *recordStepOutcome {
+	outcome, _ := ctx.Value(recordStepOutcomeKey{}).(*recordStepOutcome)
+	return outcome
+}
+
+// Hide the witness from provider callbacks while retaining the deadline,
+// cancellation and all unrelated context values. Default (non-recorded) calls
+// keep their original context.
+func recordProviderContext(ctx context.Context) context.Context {
+	if recordStepOutcomeFromContext(ctx) == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, recordStepOutcomeKey{}, (*recordStepOutcome)(nil))
+}
+
+// The only entrypoint to attest an ordinary application outcome is the SDK
+// branch immediately after a validated, synchronous provider invocation has
+// normally returned an error. Lookup/decode/encode/transport errors do not use
+// this helper. A nonempty wire error remains an application error to the host.
+func recordStepApplicationError(ctx context.Context, request *pb.ExecuteStepRequest, err error) *pb.ExecuteStepResponse {
+	response := &pb.ExecuteStepResponse{Error: err.Error()}
+	if outcome := recordStepOutcomeFromContext(ctx); outcome != nil {
+		outcome.mark(ctx, request, response, err)
+	}
+	return response
+}
+
+func (o *recordStepOutcome) mark(ctx context.Context, request *pb.ExecuteStepRequest, response *pb.ExecuteStepResponse, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed || o.invalid || o.response != nil || request == nil || request != o.request ||
+		response == nil || response.Error == "" || err == nil {
+		o.invalid = true
+		return
+	}
+	// Cancellation, gRPC status errors and known incomplete I/O remain
+	// fail-closed even when the provider returned normally.
+	_, grpcStatus := status.FromError(err)
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		grpcStatus || errors.Is(err, io.ErrShortWrite) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		o.invalid = true
+		return
+	}
+	o.response, o.text = response, response.Error
+}
+
+// finish consumes the witness exactly once on every interceptor exit. A
+// marker for another invocation/response, a duplicate, or changed response
+// cannot be used to release foreground ownership as ordinary completion.
+// An unmarked invocation still follows the old fail-closed response logic.
+func (o *recordStepOutcome) finish(ctx context.Context, request any, response any) (ordinary, invalid bool) {
+	if o == nil {
+		return false, false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	req, _ := request.(*pb.ExecuteStepRequest)
+	resp, _ := response.(*pb.ExecuteStepResponse)
+	if o.closed || o.invalid || req == nil || req != o.request {
+		o.invalid = true
+	}
+	if o.response != nil {
+		if resp != o.response || resp.Error != o.text || ctx.Err() != nil {
+			o.invalid = true
+		} else if !o.invalid {
+			ordinary = true
+		}
+	}
+	o.closed = true
+	o.response = nil
+	o.text = ""
+	return ordinary && !o.invalid, o.invalid
+}
+
 // Foreground SDK calls participate in the same ownership ledger. ExecuteStep
 // never waits for session shutdown or process exit. The separate Finish RPC
 // closes future admission and joins all foreground/provider work, even when
@@ -161,9 +250,18 @@ func (r *recordProducerLifecycle) intercept(ctx context.Context, req any, info *
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, "record session is sealed")
 	}
+	var outcome *recordStepOutcome
+	if info.FullMethod == pb.PluginService_ExecuteStep_FullMethodName {
+		if request, ok := req.(*pb.ExecuteStepRequest); ok && request != nil {
+			outcome = &recordStepOutcome{request: request}
+			ctx = context.WithValue(ctx, recordStepOutcomeKey{}, outcome)
+		}
+	}
 	returned := false
 	defer func() {
-		if value := recover(); value != nil {
+		value := recover()
+		ordinary, invalid := outcome.finish(ctx, req, response)
+		if value != nil {
 			_ = owner.finish(errRecordProducerPanic)
 			panic(value)
 		}
@@ -175,8 +273,11 @@ func (r *recordProducerLifecycle) intercept(ctx context.Context, req any, info *
 			terminal = ctx.Err()
 		}
 		if terminal == nil {
-			if result, ok := response.(interface{ GetError() string }); ok && result.GetError() != "" {
+			if result, ok := response.(interface{ GetError() string }); ok && result.GetError() != "" && !ordinary {
 				terminal = errors.New("SDK call reported application failure")
+			}
+			if terminal == nil && invalid {
+				terminal = errors.New("SDK application outcome witness is invalid")
 			}
 		}
 		_ = owner.finish(terminal)

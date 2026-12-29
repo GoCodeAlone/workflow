@@ -1353,6 +1353,7 @@ wfctl pipeline run -c <config.yaml> -p <pipeline-name> [options]
 | `-verbose` | `false` | Show detailed step output |
 | `-var` | _(none)_ | Variable in `key=value` format (repeatable) |
 | `--output` | `human` | Human progress or `record` machine output |
+| `--plugin-output-completion` | `false` | Required for selected external plugins in record mode; require SDK producer sealing and direct process output completion |
 | `--result-step` | _(none)_ | One literal reachable step name; required in record mode |
 | `--record-prefix` | _(none)_ | Success prefix; required in record mode |
 | `--error-prefix` | _(none)_ | Different failure prefix; required in record mode |
@@ -1365,7 +1366,7 @@ wfctl pipeline run -c app.yaml -p deploy --var env=staging --var version=1.2.3
 wfctl pipeline run -c app.yaml -p process-data --input '{"items":[1,2,3]}'
 wfctl pipeline run -c app.yaml -p verify --plugin-dir .wfctl/plugins
 wfctl pipeline run -c monitor.yaml -p monitor --plugin-dir .wfctl/plugins \
-  --output record --result-step monitor \
+  --output record --result-step monitor --plugin-output-completion \
   --record-prefix MONITOR_V1 --error-prefix MONITOR_ERROR_V1
 ```
 
@@ -1374,6 +1375,15 @@ triggers, sidecars, runtime-owned sub-workflows, dynamic calls, unknown
 composite forms, `on_error: skip`, and duplicate installed step ownership before
 plugin startup. The error-skipping restriction applies to literal callees too.
 Only the selected pipeline's static closure and its plugin dependencies load.
+If that closure selects any external plugin, explicitly supply
+`--plugin-output-completion` and use a provider supporting the SDK producer
+lifecycle and direct process output. Omission or explicit false fails before
+starting a new journal or child, even for a provider that would otherwise
+complete successfully; legacy asynchronous output cannot attest quarantine.
+Prior retained cleanup is still reconciled. Builtin-only record mode and
+human mode are unchanged. Older unsupported providers must be upgraded and
+qualified before external record use; setting the flag is not by itself a
+producer-completion guarantee.
 Installations must use `<plugin-dir>/<name>/{<name>,plugin.json}`; runtime names
 and step catalogs must match that manifest. Native plugins are trusted code
 and must not daemonize, double-fork, or change session.
@@ -3019,6 +3029,20 @@ wfctl ci generate [options]
 | `--config-path-alias` | _(relativized real path)_ | Logical repo-relative path for the primary config in generated CI steps |
 | `--phase-config-alias` | _(relativized real path)_ | Logical repo-relative path for the prereq config in generated CI steps |
 | `--interactive` | `false` | Force the interactive wizard even when `--platform` is set |
+
+For GitHub Actions, opt into verified installation in a `--from-plan` JSON file
+by supplying a canonical release tag such as `"wfctl_version": "v0.96.2"`,
+`"wfctl_target": {"os":"linux","arch":"amd64"}` and `wfctl_sha256` containing
+the independently verified 64-character lowercase hexadecimal digest of that
+release binary. Update all three together. A partial or invalid selection stops
+generation before diff or write. Omitting both new fields preserves the
+version-only installer. Use a generator that supports these fields because older
+versions can ignore them.
+
+Each plan and apply job checks the actual Linux X64 runner before invoking
+the pinned setup-wfctl v1.3.0 action with cache disabled and a job-specific
+temporary installation directory. Generation checks input format. The action
+verifies the binary digest at job time.
 
 CI plans are literal data, not shell snippets or provider expressions. All four
 renderers validate identifiers, runner labels (including a literal

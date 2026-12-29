@@ -149,8 +149,12 @@ func executePipelineRecordParent(ctx context.Context, request pipelineRecordRequ
 	if err != nil {
 		return fail("plugin_inspect")
 	}
-	if _, err := installed.resolve(closure.types); err != nil {
+	names, err := installed.resolve(closure.types)
+	if err != nil {
 		return fail("plugin_resolve")
+	}
+	if len(names) != 0 && !request.CompletePluginOutput {
+		return fail("plugin_completion_required")
 	}
 	request.Config = closure.config
 	parentToken, err := pipelineProcessStartToken(os.Getpid())

@@ -57,6 +57,7 @@ func mergeOverlay(base, overlay *WorkflowConfig) {
 	if overlay == nil {
 		return
 	}
+	base.retainModuleGraph(overlay)
 
 	// Replace or append modules by name.
 	existing := make(map[string]int, len(base.Modules))

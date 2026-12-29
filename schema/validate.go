@@ -113,6 +113,9 @@ func WithSkipTriggerTypeCheck() ValidationOption {
 // ValidateConfig validates a parsed WorkflowConfig, returning all detected
 // problems. Returns nil if the config is valid.
 func ValidateConfig(cfg *config.WorkflowConfig, opts ...ValidationOption) error {
+	if cfg.ModuleGraph != nil {
+		return ValidationErrors{{Path: "moduleGraph", Message: "read-only module graph cannot be used in a running workflow"}}
+	}
 	var o validationOpts
 	for _, fn := range opts {
 		fn(&o)

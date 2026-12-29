@@ -574,10 +574,3 @@ func TestParsePipelineEndpointHTTPTrigger(t *testing.T) {
 		t.Errorf("expected 1 step, got %d", len(ep.steps))
 	}
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

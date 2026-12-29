@@ -34,7 +34,7 @@ type pipelineRecordDiagnosticReport struct {
 var pipelineRecordDiagnosticPhases = map[string]bool{
 	"unknown": true, "state_root": true, "state_open": true, "state_entries": true,
 	"retained_processes": true, "docker_resolve": true, "retained_cleanup": true,
-	"config_load": true, "plugin_inspect": true, "plugin_resolve": true,
+	"config_load": true, "plugin_inspect": true, "plugin_resolve": true, "plugin_completion_required": true,
 	"parent_identity": true, "request_encode": true, "nonce": true, "state_save": true,
 	"child_setup": true, "child_start": true, "child_identity": true, "child_journal": true,
 	"broker_closed": true, "cancelled": true, "child_quarantine": true, "child_exit": true,
