@@ -11,8 +11,8 @@ github.com/GoCodeAlone/go-plugin v1.8.0 h1:lTiPMBFpuVOrBa6DSgPUaRR6V3o7eSMDbKT78
 github.com/GoCodeAlone/go-plugin v1.8.0/go.mod h1:T12fCYIHpr5WxUH8puSRZhVxANi9dTgjwTdCOCYxDbw=
 github.com/GoCodeAlone/modular v1.16.0 h1:NxyL6vd2CaLUhqGmV1q1O9WoaxVxJNaI2NmH7igBzNA=
 github.com/GoCodeAlone/modular v1.16.0/go.mod h1:vGnvpIQpJ010NNjZPH4o5COJVkAViMwkvv6TVD/fPBI=
-github.com/GoCodeAlone/modular/modules/auth v1.24.3 h1:uOlFbW2pblQ5ZXRn0wQn0n/MxNtX1FU7AJ/aAJZioiI=
-github.com/GoCodeAlone/modular/modules/auth v1.24.3/go.mod h1:93M50TEb4CzpubKBUgTYY033g1AJB4XzKF3vhkLRhXs=
+github.com/GoCodeAlone/modular/modules/auth v1.25.0 h1:rJCTymrl0eEVv53YjBE0opiNFaxAFXdnzXBBASAgpEg=
+github.com/GoCodeAlone/modular/modules/auth v1.25.0/go.mod h1:93M50TEb4CzpubKBUgTYY033g1AJB4XzKF3vhkLRhXs=
 github.com/GoCodeAlone/modular/modules/cache v1.20.3 h1:nS/CZeS8c0W2qrSZle8b/UF5bwfxqzT2Udw2c6petUE=
 github.com/GoCodeAlone/modular/modules/cache v1.20.3/go.mod h1:aoAnHFeTVvbsqP/k4ztzs5mVqG7bj9mnuxlrmHSQg8k=
 github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.3 h1:JotjuuYKzXZB5pCPKVgfMPfk2NpdIx9RWXJdTrkwRPo=
