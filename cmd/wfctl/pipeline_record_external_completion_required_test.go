@@ -227,7 +227,8 @@ func TestPipelineRecordHostExternalCompletionRequired(t *testing.T) {
 		assertExternalCompletionAbsent(t, startup)
 		assertExternalCompletionJournal(t, journal, before, true)
 	})
-	t.Run("human-legacy-selected-external", func(t *testing.T) {
+	runHuman := func(t *testing.T, outputArgs ...string) {
+		t.Helper()
 		caseRoot := pipelineRecordHostTempDir(t)
 		t.Setenv("XDG_STATE_HOME", filepath.Join(caseRoot, "state"))
 		startup := filepath.Join(caseRoot, "startup.jsonl")
@@ -235,9 +236,12 @@ func TestPipelineRecordHostExternalCompletionRequired(t *testing.T) {
 		t.Setenv("WFCTL_RECORD_FIXTURE_STARTUP", startup)
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, binary, "pipeline", "run", "-c", "testdata/pipeline-record/external.yaml",
-			"-p", "selected", "--plugin-dir", pluginDir, "--output", "human",
+		args := []string{"pipeline", "run", "-c", "testdata/pipeline-record/external.yaml",
+			"-p", "selected", "--plugin-dir", pluginDir}
+		args = append(args, outputArgs...)
+		args = append(args,
 			"--var", "mode=success", "--var", "audit_path="+audit, "--input", `{"marker":"fixture-input-canary"}`)
+		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		cmd.WaitDelay = 15 * time.Second
 		var out, stderr bytes.Buffer
@@ -252,6 +256,12 @@ func TestPipelineRecordHostExternalCompletionRequired(t *testing.T) {
 			t.Fatalf("legacy human external control did not complete: error=%v stdout=%s stderr=%s", runErr, out.String(), stderr.String())
 		}
 		assertExternalCompletionAbsent(t, filepath.Join(caseRoot, "state", "wfctl", "pipeline-cleanup"))
+	}
+	t.Run("human-legacy-selected-external", func(t *testing.T) {
+		runHuman(t, "--output", "human")
+	})
+	t.Run("omitted-output-selected-external", func(t *testing.T) {
+		runHuman(t)
 	})
 }
 
