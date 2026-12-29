@@ -3054,6 +3054,12 @@ slash-delimited checkout-relative configuration paths; spaces in paths and
 percent-encoded URL data are supported. For custom executable steps, edit the
 generated CI configuration intentionally rather than embedding code in plan fields.
 
+For GitLab CI, CircleCI, and Jenkins, `--from-plan` generates a Go source
+install using `wfctl_version` (default `latest` when omitted or empty).
+If the plan contains either `wfctl_sha256` or `wfctl_target` at the top level,
+generation stops before rendering because these installers cannot verify
+a binary digest or select a binary target.
+
 When `--platform` is absent and stdin is a TTY, an interactive wizard runs to select the platform and other choices. Press `Esc` or `Ctrl+C` to cancel the prompt cleanly. When stdin is not a TTY and `--platform` is also absent, the command fails with a clear error.
 
 **Examples:**

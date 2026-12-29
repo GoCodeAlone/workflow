@@ -154,6 +154,15 @@ func runCIGenerate(args []string) error {
 		}
 	}
 
+	// Source installers cannot honor binary provenance. Even explicit null
+	// counts as a supplied field in an imported plan.
+	if *fromPlan != "" && (plan.WfctlSHA256 != nil || plan.WfctlTarget != nil) {
+		switch resolvedPlatform {
+		case "gitlab_ci", "circleci", "jenkins":
+			return fmt.Errorf("ci generate: %s does not support wfctl installer provenance (wfctl_sha256 or wfctl_target)", resolvedPlatform)
+		}
+	}
+
 	// Render
 	var files map[string]string
 	var renderErr error
