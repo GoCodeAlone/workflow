@@ -14,7 +14,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/DataDog/datadog-go/v5 v5.8.3 // indirect
 	github.com/GoCodeAlone/go-plugin v1.8.0 // indirect
-	github.com/GoCodeAlone/modular/modules/auth v1.24.3 // indirect
+	github.com/GoCodeAlone/modular/modules/auth v1.25.0 // indirect
 	github.com/GoCodeAlone/modular/modules/cache v1.20.3 // indirect
 	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.3 // indirect
 	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.3 // indirect

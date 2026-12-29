@@ -14,7 +14,7 @@ require (
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/GoCodeAlone/go-plugin v1.8.0
 	github.com/GoCodeAlone/modular v1.16.0
-	github.com/GoCodeAlone/modular/modules/auth v1.24.3
+	github.com/GoCodeAlone/modular/modules/auth v1.25.0
 	github.com/GoCodeAlone/modular/modules/cache v1.20.3
 	github.com/GoCodeAlone/modular/modules/eventbus/v2 v2.13.3
 	github.com/GoCodeAlone/modular/modules/jsonschema v1.20.3
