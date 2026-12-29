@@ -50,10 +50,8 @@ func writeNonGHAInstallerPlan(t *testing.T, root string, p *cigen.CIPlan, explic
 		t.Fatal(err)
 	}
 	if explicitProvenance {
-		// Exercise the actual current flat JSON import boundary, without a new Go
-		// field or fake renderer. wfctl_sha256 is the #367 provenance field;
-		// wfctl_target is a synthetic explicit OS/arch request for this contract,
-		// not an implemented schema or claim of approved installation support.
+		// Supply the GitHub Actions installer fields by their wire names so
+		// the fixture exercises the CLI's JSON import contract.
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			t.Fatal(err)
@@ -119,11 +117,8 @@ func renderNonGHAImportedLegacy(t *testing.T, tc nonGHAInstallerCase, p *cigen.C
 	return string(bytesOnDisk)
 }
 
-// Expected RED on the current unsupported import path, not a compile failure.
-// Until an explicitly versioned verified installer is implemented and reviewed,
-// a provenance request must fail closed with no generated file. The future
-// pinned-mode positive test must prove actual verified installation; merely
-// including a checksum in a comment or environment variable is not success.
+// These source installers cannot verify a binary digest or select a binary
+// target. The CLI must refuse the request before generating any files.
 func TestCIGenerateNonGHAUnsupportedProvenanceRefuses(t *testing.T) {
 	for _, tc := range nonGHAInstallerCases {
 		t.Run(tc.platform, func(t *testing.T) {
@@ -374,22 +369,34 @@ func TestCIGenerateNonGHAProvenanceOutputIsolation(t *testing.T) {
 		"smoke":{"url":"https://example.invalid/healthz","path":"/healthz"},
 		"triggers":{"pr":true,"push_main":true,"dispatch":true}
 	}`
-	const digest = `"wfctl_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"`
-	const target = `"wfctl_target":{"os":"linux","arch":"amd64"}`
+	const digest = `"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"`
+	const target = `{"os":"linux","arch":"amd64"}`
+	const digestField = `"wfctl_sha256":` + digest
+	const targetField = `"wfctl_target":` + target
 	for _, tc := range nonGHAInstallerCases {
 		t.Run(tc.platform, func(t *testing.T) {
 			latest := renderNonGHAImportedLegacy(t, tc, nonGHAInstallerPlan("latest"))
-			for _, input := range []struct{ name, fields string }{
-				{"omitted", ""},
-				{"sha256", digest},
-				{"target", target},
-				{"sha256-null", `"wfctl_sha256":null`},
-				{"target-null", `"wfctl_target":null`},
-				{"both", digest + "," + target},
+			for _, input := range []struct{ name, fields, wantDigest, wantTarget string }{
+				{"omitted", "", "", ""},
+				{"sha256", digestField, digest, ""},
+				{"target", targetField, "", target},
+				{"sha256-null", `"wfctl_sha256":null`, "null", ""},
+				{"target-null", `"wfctl_target":null`, "", "null"},
+				{"both", digestField + "," + targetField, digest, target},
 			} {
 				raw := plan
 				if input.fields != "" {
 					raw = "{" + input.fields + "," + plan[1:]
+				}
+				// RawMessage retains explicit null. Only omitted fields stay nil.
+				var decoded cigen.CIPlan
+				if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+					t.Fatal(err)
+				}
+				if (decoded.WfctlSHA256 == nil) != (input.wantDigest == "") ||
+					(decoded.WfctlTarget == nil) != (input.wantTarget == "") ||
+					string(decoded.WfctlSHA256) != input.wantDigest || string(decoded.WfctlTarget) != input.wantTarget {
+					t.Fatalf("%s: CIPlan did not preserve installer fields", input.name)
 				}
 				for _, mode := range []string{"default", "diff", "write"} {
 					t.Run(input.name+"/"+mode, func(t *testing.T) {

@@ -108,7 +108,6 @@ func runCIGenerate(args []string) error {
 
 	// Build the plan
 	var plan *cigen.CIPlan
-	var importedPlan []byte
 	if *fromPlan != "" {
 		data, err := os.ReadFile(*fromPlan)
 		if err != nil {
@@ -118,7 +117,6 @@ func runCIGenerate(args []string) error {
 		if err := json.Unmarshal(data, plan); err != nil {
 			return fmt.Errorf("ci generate: parse plan: %w", err)
 		}
-		importedPlan = data
 	} else {
 		configPath, err := resolveCIConfig(*configFile)
 		if err != nil {
@@ -156,21 +154,12 @@ func runCIGenerate(args []string) error {
 		}
 	}
 
-	// Check the original JSON after platform selection. CIPlan drops unknown
-	// fields, and these source installers cannot honor binary provenance.
-	switch resolvedPlatform {
-	case "gitlab_ci", "circleci", "jenkins":
-		if importedPlan != nil {
-			var provenance struct {
-				SHA256 json.RawMessage `json:"wfctl_sha256"`
-				Target json.RawMessage `json:"wfctl_target"`
-			}
-			if err := json.Unmarshal(importedPlan, &provenance); err != nil {
-				return fmt.Errorf("ci generate: parse plan: %w", err)
-			}
-			if provenance.SHA256 != nil || provenance.Target != nil {
-				return fmt.Errorf("ci generate: %s does not support wfctl installer provenance (wfctl_sha256 or wfctl_target)", resolvedPlatform)
-			}
+	// Source installers cannot honor binary provenance. Even explicit null
+	// counts as a supplied field in an imported plan.
+	if *fromPlan != "" && (plan.WfctlSHA256 != nil || plan.WfctlTarget != nil) {
+		switch resolvedPlatform {
+		case "gitlab_ci", "circleci", "jenkins":
+			return fmt.Errorf("ci generate: %s does not support wfctl installer provenance (wfctl_sha256 or wfctl_target)", resolvedPlatform)
 		}
 	}
 
