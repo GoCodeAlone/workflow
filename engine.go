@@ -1046,12 +1046,13 @@ func (e *StdEngine) configurePipelines(pipelineCfg map[string]any) error {
 		}
 
 		pipeline := &module.Pipeline{
-			Name:            pipelineName,
-			Steps:           steps,
-			OnError:         onError,
-			Timeout:         timeout,
-			Compensation:    compSteps,
-			StrictTemplates: pipeCfg.StrictTemplates,
+			Name:                     pipelineName,
+			Steps:                    steps,
+			OnError:                  onError,
+			Timeout:                  timeout,
+			Compensation:             compSteps,
+			StrictTemplates:          pipeCfg.StrictTemplates,
+			CheckContextOnExhaustion: pipeCfg.CheckContextOnExhaustion,
 		}
 
 		// Propagate the engine's logger to the pipeline so that execution logs

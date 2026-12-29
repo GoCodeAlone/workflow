@@ -29,6 +29,10 @@ type PipelineConfig struct {
 	// value. Useful for catching typos in step field references at runtime.
 	// Default is false (missing keys produce a warning log and resolve to zero).
 	StrictTemplates bool `json:"strict_templates,omitempty" yaml:"strict_templates,omitempty"`
+	// CheckContextOnExhaustion fails the pipeline if its context is canceled
+	// or its deadline has expired when it runs out of steps. It defaults to
+	// false. An explicit successful Stop still completes the pipeline.
+	CheckContextOnExhaustion bool `json:"check_context_on_exhaustion,omitempty" yaml:"check_context_on_exhaustion,omitempty"`
 }
 
 // PipelineTriggerConfig defines what starts a pipeline.

@@ -46,6 +46,11 @@ type Pipeline struct {
 	// pipeline config field strict_templates.
 	StrictTemplates bool
 
+	// CheckContextOnExhaustion checks the effective context before implicit
+	// completion, including for an empty pipeline. It defaults to false.
+	// Cancellation preserves step outputs and does not undo committed effects.
+	CheckContextOnExhaustion bool
+
 	// EventRecorder is an optional recorder for execution events.
 	// When nil (the default), no events are recorded. Events are best-effort:
 	// recording failures are logged but never fail the pipeline.
@@ -286,6 +291,15 @@ func (p *Pipeline) Execute(ctx context.Context, triggerData map[string]any) (*Pi
 	}
 
 	totalElapsed := time.Since(pipelineStart)
+
+	// An explicit Stop breaks with i still pointing at the successful step.
+	if p.CheckContextOnExhaustion && i == len(p.Steps) {
+		if cause := ctx.Err(); cause != nil {
+			err := fmt.Errorf("pipeline %q cancelled: %w", p.Name, cause)
+			p.recordEvent(ctx, "execution.failed", map[string]any{"error": err.Error()})
+			return pc, err
+		}
+	}
 
 	pc.Metadata["completed_at"] = time.Now().UTC().Format(time.RFC3339)
 	logger.Info("Pipeline completed", "pipeline", p.Name)
