@@ -1296,7 +1296,9 @@ func TestPipelineDockerIdentityFramingAndMetadata(t *testing.T) {
 			dir, fixture := newPipelineDockerFixture(t)
 			fixture.IdentityResponse, fixture.RequireOpenInput = test.wire, true
 			writePipelineDockerFixture(t, dir, fixture)
-			client, err := resolvePipelineDockerClient(t.Context())
+			diagnostic := newPipelineRecordDiagnostic()
+			ctx := context.WithValue(t.Context(), pipelineRecordDiagnosticKey{}, diagnostic)
+			client, err := resolvePipelineDockerClient(ctx)
 			if test.valid {
 				if err != nil || client == nil {
 					t.Fatalf("valid framed identity rejected: %v", err)
@@ -1315,9 +1317,21 @@ func TestPipelineDockerIdentityFramingAndMetadata(t *testing.T) {
 				}
 			}
 			calls := pipelineDockerCalls(t, dir)
-			if len(calls) != 2 || !slices.Contains(calls[1].Args, "dial-stdio") || slices.Contains(calls[1].Args, "info") ||
-				calls[1].RequestHost != "api.moby.localhost" || calls[1].RequestMethod != "GET" || calls[1].RequestTarget != "/info" || !calls[1].RequestClose {
-				t.Fatal("test did not cross the real resolver/helper stdin protocol boundary exactly once")
+			countOK, haveSecond := len(calls) == 2, len(calls) > 1
+			dialStdio, noLegacyInfo, hostOK, methodOK, targetOK, closeOK := false, false, false, false, false, false
+			if haveSecond {
+				dialStdio = slices.Contains(calls[1].Args, "dial-stdio")
+				noLegacyInfo = !slices.Contains(calls[1].Args, "info")
+				hostOK = calls[1].RequestHost == "api.moby.localhost"
+				methodOK = calls[1].RequestMethod == "GET"
+				targetOK = calls[1].RequestTarget == "/info"
+				closeOK = calls[1].RequestClose
+			}
+			if !countOK || !dialStdio || !noLegacyInfo || !hostOK || !methodOK || !targetOK || !closeOK {
+				t.Logf("identity protocol boundary: calls=%d count_ok=%t second=%t dial_stdio=%t no_legacy_info=%t host_ok=%t method_ok=%t target_ok=%t close_ok=%t",
+					len(calls), countOK, haveSecond, dialStdio, noLegacyInfo, hostOK, methodOK, targetOK, closeOK)
+				report, _ := diagnosticTestReport(t, diagnostic)
+				t.Fatalf("identity protocol boundary: phase=%s docker_exit=%d", report.Phase, report.DockerExit)
 			}
 			if !test.valid {
 				for i, arg := range calls[1].Args {
