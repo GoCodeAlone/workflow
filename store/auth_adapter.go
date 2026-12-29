@@ -211,5 +211,5 @@ func isStoreDuplicate(err error) bool {
 }
 
 func isStoreNotFound(err error) bool {
-	return err == ErrNotFound
+	return errors.Is(err, ErrNotFound)
 }
