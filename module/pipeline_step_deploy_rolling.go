@@ -212,7 +212,9 @@ func (s *DeployRollingStep) Execute(ctx context.Context, _ *PipelineContext) (*S
 
 		if err := driver.Update(ctx, s.image); err != nil {
 			if s.rollbackOnFailure {
-				_ = driver.Update(ctx, previousImage)
+				if rollbackErr := driver.Update(ctx, previousImage); rollbackErr != nil {
+					return nil, fmt.Errorf("deploy_rolling step %q: update batch %d: %w (rollback failed: %w)", s.name, batch, err, rollbackErr)
+				}
 			}
 			return nil, fmt.Errorf("deploy_rolling step %q: update batch %d: %w", s.name, batch, err)
 		}
@@ -224,7 +226,9 @@ func (s *DeployRollingStep) Execute(ctx context.Context, _ *PipelineContext) (*S
 
 		if hcErr != nil {
 			if s.rollbackOnFailure {
-				_ = driver.Update(ctx, previousImage)
+				if rollbackErr := driver.Update(ctx, previousImage); rollbackErr != nil {
+					return nil, fmt.Errorf("deploy_rolling step %q: health check failed at batch %d: %w (rollback failed: %w)", s.name, batch, hcErr, rollbackErr)
+				}
 				return nil, fmt.Errorf("deploy_rolling step %q: health check failed at batch %d (rolled back): %w", s.name, batch, hcErr)
 			}
 			return nil, fmt.Errorf("deploy_rolling step %q: health check failed at batch %d: %w", s.name, batch, hcErr)
