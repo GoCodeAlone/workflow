@@ -286,10 +286,8 @@ func (a *typedIaCAdapter) MigrationRepairer() pb.IaCProviderMigrationRepairerCli
 	return a.repairer
 }
 
-// Validator returns the typed pb.IaCProviderValidatorClient or nil
-// when the plugin did not register IaCProviderValidator. Used by R-A10
-// (`wfctl infra align --strict`) to surface provider-side cross-
-// resource constraint diagnostics at plan time.
+// Validator returns the optional typed client, or nil if unregistered.
+// Send plans through validatePlan so lifecycle checks run before the RPC.
 func (a *typedIaCAdapter) Validator() pb.IaCProviderValidatorClient {
 	return a.validator
 }
@@ -676,28 +674,40 @@ func (a *typedIaCAdapter) DetectDriftWithSpecs(ctx context.Context, resources []
 	return driftsFromPB(resp.GetDrifts())
 }
 
-// ValidatePlan satisfies interfaces.ProviderValidator. Note signature
-// difference from the proto: the Go interface returns []PlanDiagnostic
-// only (no error); we therefore swallow gRPC errors and return nil
-// diagnostics on RPC failure — matching the existing remoteIaCProvider
-// behaviour and the legacy semantics consumers depend on.
+// ValidatePlan implements interfaces.ProviderValidator, which has no context
+// parameter and uses an empty resource for plan-level diagnostics.
 func (a *typedIaCAdapter) ValidatePlan(plan *interfaces.IaCPlan) []interfaces.PlanDiagnostic {
-	if a.validator == nil {
+	return a.validatePlan(context.Background(), plan, "")
+}
+
+// validatePlan applies localResource only to local lifecycle refusals.
+// Missing validators and RPC failures continue to produce no diagnostics.
+func (a *typedIaCAdapter) validatePlan(ctx context.Context, plan *interfaces.IaCPlan, localResource string) []interfaces.PlanDiagnostic {
+	cli := a.Validator()
+	if cli == nil {
 		return nil
 	}
 	pbPlan, err := planToPB(plan)
 	if err != nil {
 		if errors.Is(err, interfaces.ErrValidation) {
-			return []interfaces.PlanDiagnostic{{Severity: interfaces.PlanDiagnosticError, Message: "invalid resource lifecycle metadata"}}
+			return []interfaces.PlanDiagnostic{{
+				Severity: interfaces.PlanDiagnosticError,
+				Resource: localResource,
+				Message:  "invalid resource lifecycle metadata",
+			}}
 		}
 		return nil
 	}
 	for _, action := range pbPlan.GetActions() {
 		if err := iaclifecycle.RequireSupport(a.hasLifecycle, action.GetCurrent()); err != nil {
-			return []interfaces.PlanDiagnostic{{Severity: interfaces.PlanDiagnosticError, Message: err.Error()}}
+			return []interfaces.PlanDiagnostic{{
+				Severity: interfaces.PlanDiagnosticError,
+				Resource: localResource,
+				Message:  err.Error(),
+			}}
 		}
 	}
-	resp, err := a.validator.ValidatePlan(context.Background(), &pb.ValidatePlanRequest{Plan: pbPlan})
+	resp, err := cli.ValidatePlan(ctx, &pb.ValidatePlanRequest{Plan: pbPlan})
 	if err != nil {
 		return nil
 	}

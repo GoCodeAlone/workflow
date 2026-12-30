@@ -719,9 +719,8 @@ var ra10LogInfo = func(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format, args...)
 }
 
-// checkRA10_provider_validate_plan iterates the loaded providers, type-asserts
-// each as interfaces.ProviderValidator, calls ValidatePlan(plan) and renders
-// each returned PlanDiagnostic according to its severity tier.
+// checkRA10_provider_validate_plan runs each typed adapter's optional validator
+// with the caller's cancellation and deadline and renders findings by severity.
 //
 // Three-tier severity mapping (matches the rev10 plan T4.2 acceptance
 // criteria: "Errors → align failures; Warnings → warnings; Info → logs"):
@@ -733,9 +732,8 @@ var ra10LogInfo = func(format string, args ...any) {
 //	                        provider can surface a hint without breaking
 //	                        `--strict` CI gates).
 //
-// Resource label: prefer the diagnostic's Resource field; fall back to
-// "<provider-name>:plan" for plan-level findings so the rendered table (and
-// the stderr log line for Info) always identifies the source provider.
+// Provider diagnostics retain their resource or fall back to "<provider-name>:plan".
+// Local lifecycle refusals use "wfctl:plan" to avoid a provider Name RPC.
 //
 // No-op when plan is nil or providers is empty (matches R-A7's predicate so
 // running `wfctl infra align` without --plan never triggers R-A10).
@@ -743,10 +741,6 @@ var ra10LogInfo = func(format string, args ...any) {
 // Naming follows the plan T4.2 spec literally; existing rule helpers use the
 // shorter checkRA<N> form, but the descriptive suffix here documents the
 // rule's intent at the call site in infra_align.go.
-// checkRA10_provider_validate_plan dispatches the R-A10 ValidatePlan rule
-// across all loaded providers. Per code-review IMPORTANT-2 (PR 618 round 4):
-// takes ctx so the typed-RPC ValidatePlan call honors caller cancellation /
-// deadline rather than dropping it via context.Background().
 func checkRA10_provider_validate_plan(ctx context.Context, providers []interfaces.IaCProvider, plan *interfaces.IaCPlan) []AlignFinding {
 	if plan == nil || len(providers) == 0 {
 		return nil
@@ -761,11 +755,7 @@ func checkRA10_provider_validate_plan(ctx context.Context, providers []interface
 		if !ok {
 			continue
 		}
-		cli := adapter.Validator()
-		if cli == nil {
-			continue
-		}
-		diags := validatePlanTyped(ctx, cli, plan)
+		diags := adapter.validatePlan(ctx, plan, "wfctl:plan")
 		for _, d := range diags {
 			// resource: rendered table label (provider-qualified for plan-
 			// level findings so the table always identifies the source).
