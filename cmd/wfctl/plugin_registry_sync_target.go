@@ -329,6 +329,12 @@ func registrySyncTargetManifest(manifest map[string]any, snapshot *registrySyncR
 	if version, ok := pluginJSON["version"].(string); ok && strings.TrimPrefix(version, "v") != target {
 		return nil, fmt.Errorf("pinned plugin.json version does not match target release")
 	}
+	return registrySyncProjectTargetManifest(manifest, snapshot, pluginJSON, target, before)
+}
+
+// The legacy caller above enforces its exact source-version gate. The v2 caller
+// may use this projection only after proof of the exact release-stamped template.
+func registrySyncProjectTargetManifest(manifest map[string]any, snapshot *registrySyncReleaseSnapshot, pluginJSON map[string]any, target string, before []byte) ([]byte, error) {
 	manifest["version"] = target
 	downloads := make([]any, 0, len(snapshot.Downloads))
 	for _, asset := range snapshot.Downloads {
