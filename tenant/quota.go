@@ -2,6 +2,8 @@ package tenant
 
 import (
 	"fmt"
+	"math"
+	"math/bits"
 	"sync"
 	"time"
 )
@@ -38,6 +40,8 @@ type TenantUsage struct {
 	StorageBytes        int64
 	workflowTokens      int
 	apiTokens           int
+	workflowRemainder   uint64
+	apiRemainder        uint64
 	lastRefill          time.Time
 	workflowRPM         int
 	apiRPM              int
@@ -56,22 +60,40 @@ func NewTenantUsage(workflowRPM, apiRPM int) *TenantUsage {
 
 // refillTokens adds tokens based on elapsed time.
 func (u *TenantUsage) refillTokens() {
-	elapsed := time.Since(u.lastRefill).Minutes()
+	now := time.Now()
+	elapsed := now.Sub(u.lastRefill)
 	if elapsed <= 0 {
 		return
 	}
 
-	u.workflowTokens += int(elapsed * float64(u.workflowRPM))
-	if u.workflowTokens > u.workflowRPM {
-		u.workflowTokens = u.workflowRPM
+	u.workflowTokens, u.workflowRemainder = refillBucket(u.workflowTokens, u.workflowRPM, u.workflowRemainder, elapsed)
+	u.apiTokens, u.apiRemainder = refillBucket(u.apiTokens, u.apiRPM, u.apiRemainder, elapsed)
+	u.lastRefill = now
+}
+
+// refillBucket advances one bucket by a positive interval. The remainder is
+// a fraction of a token with denominator uint64(time.Minute). Full buckets
+// discard excess credit, including any fraction.
+func refillBucket(tokens, rpm int, remainder uint64, elapsed time.Duration) (int, uint64) {
+	if elapsed <= 0 || tokens < 0 {
+		return tokens, remainder
+	}
+	if rpm <= 0 || tokens >= rpm || elapsed >= time.Minute {
+		return rpm, 0
 	}
 
-	u.apiTokens += int(elapsed * float64(u.apiRPM))
-	if u.apiTokens > u.apiRPM {
-		u.apiTokens = u.apiRPM
+	// Below one minute the quotient is at most rpm, but the product can exceed 64 bits.
+	hi, lo := bits.Mul64(uint64(elapsed), uint64(rpm))
+	lo, carry := bits.Add64(lo, remainder, 0)
+	whole, remainder := bits.Div64(hi+carry, lo, uint64(time.Minute))
+	if whole > uint64(math.MaxInt) {
+		return rpm, 0
 	}
-
-	u.lastRefill = time.Now()
+	added := int(whole)
+	if added >= rpm-tokens {
+		return rpm, 0
+	}
+	return tokens + added, remainder
 }
 
 // QuotaRegistry manages quotas and usage tracking for all tenants.

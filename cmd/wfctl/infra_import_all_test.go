@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/GoCodeAlone/workflow/iac/wfctlhelpers"
 	"github.com/GoCodeAlone/workflow/interfaces"
 )
 
@@ -179,6 +180,12 @@ func (p *providerImportOnly) SupportedCanonicalKeys() []string { return nil }
 
 // ── dispatch-core tests ───────────────────────────────────────────────────────
 
+type importAllTestStore struct{ fakeStateStore }
+
+func (s *importAllTestStore) GetResource(ctx context.Context, name string) (*interfaces.ResourceState, error) {
+	return loadCleanupResource(ctx, s, name)
+}
+
 // TestRunInfraImportAllWithDeps_dispatch is the happy-path contract: given
 // a provider that implements EnumeratorAll and returns 2 zones, the
 // dispatch core calls Import for each and persists 2 ResourceState rows via
@@ -207,7 +214,7 @@ func TestRunInfraImportAllWithDeps_dispatch(t *testing.T) {
 			}, nil
 		},
 	}
-	store := &fakeStateStore{}
+	store := &importAllTestStore{}
 	n, err := runInfraImportAllWithDeps(context.Background(), stub, "stub", store, "infra.dns", false)
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
@@ -256,7 +263,7 @@ func TestRunInfraImportAllWithDeps_dryRun(t *testing.T) {
 			return &interfaces.ResourceState{ProviderID: "x.test", Type: "infra.dns", Name: "x-test"}, nil
 		},
 	}
-	store := &fakeStateStore{}
+	store := &importAllTestStore{}
 	n, err := runInfraImportAllWithDeps(context.Background(), stub, "stub", store, "infra.dns", true)
 	if err != nil {
 		t.Fatalf("dry-run: %v", err)
@@ -293,7 +300,7 @@ func TestRunInfraImportAllWithDeps_perZoneFailureIsolation(t *testing.T) {
 			return &interfaces.ResourceState{ProviderID: cloudID, Type: rt, Name: cloudID}, nil
 		},
 	}
-	store := &fakeStateStore{}
+	store := &importAllTestStore{}
 	n, err := runInfraImportAllWithDeps(context.Background(), stub, "stub", store, "infra.dns", false)
 	if err == nil {
 		t.Fatal("want error summarizing per-zone failures; got nil")
@@ -317,7 +324,7 @@ func TestRunInfraImportAllWithDeps_perZoneFailureIsolation(t *testing.T) {
 // the optional sub-contract yet.
 func TestRunInfraImportAllWithDeps_requiresEnumerator(t *testing.T) {
 	p := &providerImportOnly{}
-	store := &fakeStateStore{}
+	store := &importAllTestStore{}
 	n, err := runInfraImportAllWithDeps(context.Background(), p, "import-only", store, "infra.dns", false)
 	if err == nil {
 		t.Fatal("want error for provider missing EnumerateAll; got nil")
@@ -336,7 +343,7 @@ func TestRunInfraImportAllWithDeps_requiresEnumerator(t *testing.T) {
 func TestRunInfraImportAllWithDeps_enumerateError(t *testing.T) {
 	sentinel := errors.New("auth: unauthorized")
 	stub := &stubImportAllProvider{enumerateAllErr: sentinel}
-	store := &fakeStateStore{}
+	store := &importAllTestStore{}
 	n, err := runInfraImportAllWithDeps(context.Background(), stub, "stub", store, "infra.dns", false)
 	if err == nil || !errors.Is(err, sentinel) {
 		t.Fatalf("want wrapped sentinel error; got %v", err)
@@ -346,6 +353,60 @@ func TestRunInfraImportAllWithDeps_enumerateError(t *testing.T) {
 	}
 	if len(stub.importCalls) != 0 {
 		t.Errorf("Import should not be called when enumerate fails; got %d calls", len(stub.importCalls))
+	}
+}
+
+// A full listing would fail on the unreadable zone and a name comparison
+// would miss the journal stored under the same sanitized filename.
+func TestInfraImportAllChecksDestinationKey(t *testing.T) {
+	cfg, dir := writeImportConfig(t, t.TempDir())
+	store, err := wfctlhelpers.ResolveStateStore(cfg, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	const alias = "infra.dns_held-test" // Same file as "infra.dns/held-test".
+	const legacy = "infra.dns/legacy-test"
+	for _, state := range []interfaces.ResourceState{
+		{ID: alias, ProviderID: "previous.test", Lifecycle: &interfaces.ResourceLifecycle{Generation: "local", Phase: interfaces.ResourcePhaseActive}},
+		{ID: legacy, ProviderID: "legacy.test"},
+	} {
+		if err := store.SaveResource(ctx, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bad := filepath.Join(dir, "infra.dns_bad-test.json")
+	const invalid = `{"lifecycle":false}`
+	if err := os.WriteFile(bad, []byte(invalid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stub := &stubImportAllProvider{
+		enumerateAll: func(context.Context, string) ([]*interfaces.ResourceOutput, error) {
+			return []*interfaces.ResourceOutput{{ProviderID: "bad.test"}, {ProviderID: "held.test"}, {ProviderID: "legacy.test"}}, nil
+		},
+		importFn: func(_ context.Context, id, typ string) (*interfaces.ResourceState, error) {
+			return &interfaces.ResourceState{ProviderID: id, Type: typ, Outputs: map[string]any{"zone": id}}, nil
+		},
+	}
+	n, err := runInfraImportAllWithDeps(ctx, stub, "fake-cloud", store, "infra.dns", false)
+	if n != 1 || err == nil || !strings.Contains(err.Error(), "bad.test") || !strings.Contains(err.Error(), "held.test") {
+		t.Fatalf("expected two isolated refusals and one legacy refresh, got %d, %v", n, err)
+	}
+	if !strings.Contains(err.Error(), "journal lookup") || strings.Contains(err.Error(), "json:") {
+		t.Error("expected a journal lookup error without backend details")
+	}
+	if data, err := os.ReadFile(bad); err != nil || string(data) != invalid {
+		t.Errorf("unreadable record changed: %v", err)
+	}
+	held, err := store.GetResource(ctx, alias)
+	if err != nil || held == nil || held.ID != alias || held.Lifecycle == nil || held.Lifecycle.Generation != "local" {
+		t.Errorf("aliased record lost its journal: %v", err)
+	}
+	fresh, err := store.GetResource(ctx, legacy)
+	if err != nil || fresh == nil || fresh.Lifecycle != nil || fresh.Outputs["zone"] != "legacy.test" {
+		t.Errorf("legacy record did not refresh: %v", err)
 	}
 }
 

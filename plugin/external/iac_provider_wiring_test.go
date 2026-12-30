@@ -13,14 +13,18 @@ package external
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/GoCodeAlone/modular"
 	"github.com/GoCodeAlone/workflow/iac/providerclient"
 	"github.com/GoCodeAlone/workflow/interfaces"
 	"github.com/GoCodeAlone/workflow/plugin"
 	pb "github.com/GoCodeAlone/workflow/plugin/external/proto"
+	"github.com/GoCodeAlone/workflow/plugin/external/sdk"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -123,13 +127,18 @@ func startIaCProviderServer(t *testing.T) *grpc.ClientConn {
 // ResourceDriver service. Returns a *grpc.ClientConn.
 func startIaCProviderServerWith(t *testing.T, withResourceDriver bool) *grpc.ClientConn {
 	t.Helper()
-	lis := bufconn.Listen(4 << 20)
-	t.Cleanup(func() { _ = lis.Close() })
 	srv := grpc.NewServer()
 	pb.RegisterIaCProviderRequiredServer(srv, &minimalIaCProviderServer{})
 	if withResourceDriver {
 		pb.RegisterResourceDriverServer(srv, &minimalResourceDriverServer{})
 	}
+	return dialIaCWiringServer(t, srv)
+}
+
+func dialIaCWiringServer(t *testing.T, srv *grpc.Server) *grpc.ClientConn {
+	t.Helper()
+	lis := bufconn.Listen(4 << 20)
+	t.Cleanup(func() { _ = lis.Close() })
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 
@@ -397,6 +406,115 @@ func TestWiringHook_ResourceDriver_WiredEndToEnd(t *testing.T) {
 	}
 	if received["engine"] != "postgres" {
 		t.Errorf("config_json round-trip: received_config[engine] = %v, want postgres", received["engine"])
+	}
+}
+
+type lifecycleWiringProvider struct {
+	minimalIaCProviderServer
+	minimalResourceDriverServer
+	updates atomic.Int32
+}
+
+func (p *lifecycleWiringProvider) UpdateWithState(_ context.Context, ref interfaces.ResourceRef, _ interfaces.ResourceSpec, prior *interfaces.ResourceState) (*interfaces.ResourceOutput, error) {
+	p.updates.Add(1)
+	if prior == nil {
+		return nil, interfaces.ErrValidation
+	}
+	generation := "legacy"
+	if prior.Lifecycle != nil {
+		generation = prior.Lifecycle.Generation
+	}
+	return &interfaces.ResourceOutput{ProviderID: ref.ProviderID, Status: generation}, nil
+}
+
+func TestWiringHook_ResourceLifecycle509(t *testing.T) {
+	marker := pb.ResourceLifecycleSupport_ServiceDesc.ServiceName
+	for _, mode := range []string{"live_only", "absent", "manifest_only", "wrong_kind"} {
+		t.Run(mode, func(t *testing.T) {
+			// Leave the SDK and Update handler intact. Vary only discovery.
+			var calls atomic.Int32
+			srv := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
+				if _, ok := req.(*pb.ResourceUpdateRequest); ok {
+					calls.Add(1)
+				}
+				resp, err := handle(ctx, req)
+				if reg, ok := resp.(*pb.ContractRegistry); ok && err == nil {
+					for i, d := range reg.Contracts {
+						if d.GetServiceName() != marker || d.GetKind() != pb.ContractKind_CONTRACT_KIND_SERVICE {
+							continue
+						}
+						if mode == "wrong_kind" {
+							d.Kind = pb.ContractKind_CONTRACT_KIND_STEP
+						} else if mode != "live_only" {
+							reg.Contracts = append(reg.Contracts[:i], reg.Contracts[i+1:]...)
+						}
+						return reg, nil
+					}
+					return nil, status.Error(codes.FailedPrecondition, "SDK lifecycle service missing before test filter")
+				}
+				return resp, err
+			}))
+			peer := new(lifecycleWiringProvider)
+			if err := sdk.RegisterAllIaCProviderServices(srv, peer); err != nil {
+				t.Fatal(err)
+			}
+			conn := dialIaCWiringServer(t, srv)
+			disk := &plugin.PluginManifest{Name: "fixture", Version: "1.0.0"}
+			if mode == "manifest_only" {
+				disk.IaCServices = []string{marker}
+			}
+			client := &PluginClient{conn: conn, client: pb.NewPluginServiceClient(conn)}
+			a, err := NewExternalPluginAdapter(disk.Name, client, disk)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := a.ContractRegistryError(); err != nil {
+				t.Fatal(err)
+			}
+			hooks := a.WiringHooks()
+			if len(hooks) != 1 {
+				t.Fatalf("got %d wiring hooks, want one", len(hooks))
+			}
+			app := modular.NewStdApplication(modular.NewStdConfigProvider(nil), nil)
+			if err := hooks[0].Hook(app, nil); err != nil {
+				t.Fatal(err)
+			}
+			var provider interfaces.IaCProvider
+			if err := app.GetService(disk.Name, &provider); err != nil {
+				t.Fatal(err)
+			}
+			ref := interfaces.ResourceRef{Name: "db", Type: "stub.database", ProviderID: "db-1"}
+			drivers, ok := provider.(providerclient.ResourceDriverProvider)
+			if !ok {
+				t.Fatal("missing driver provider")
+			}
+			driver, err := drivers.ResourceDriver(ref.Type)
+			if err != nil {
+				t.Fatal(err)
+			}
+			updater, ok := driver.(interfaces.ResourceStateUpdater)
+			if !ok {
+				t.Fatal("missing state-aware updater")
+			}
+			spec := interfaces.ResourceSpec{Name: ref.Name, Type: ref.Type}
+			prior := &interfaces.ResourceState{Name: ref.Name, Type: ref.Type, ProviderID: ref.ProviderID}
+			prior.Lifecycle = &interfaces.ResourceLifecycle{Generation: "saved", Phase: interfaces.ResourcePhaseActive}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			out, err := updater.UpdateWithState(ctx, ref, spec, prior)
+			want := "saved"
+			if mode != "live_only" {
+				if !errors.Is(err, interfaces.ErrValidation) || out != nil || calls.Load() != 0 || peer.updates.Load() != 0 {
+					t.Fatal("expected local refusal before Update")
+				}
+				prior.Lifecycle = nil
+				out, err = updater.UpdateWithState(ctx, ref, spec, prior)
+				want = "legacy"
+			}
+			if err != nil || out == nil || out.ProviderID != ref.ProviderID || out.Status != want || calls.Load() != 1 || peer.updates.Load() != 1 {
+				t.Fatalf("wired UpdateWithState: error=%v RPCs=%d updates=%d", err, calls.Load(), peer.updates.Load())
+			}
+		})
 	}
 }
 

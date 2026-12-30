@@ -52,7 +52,8 @@ func runPluginRegistrySync(args []string) error {
 	verifyCaps := fs.Bool("verify-capabilities", false, "Spawn binary + diff capabilities (registry-side; slow)")
 	registryDir := fs.String("registry-dir", ".", "Path to a workflow-registry checkout")
 	targetVersion := fs.String("target-version", "", "Exact stable plugin version (including an older version for rollback)")
-	report := fs.String("report", "", "Write a canonical registry-sync-operation.v1 report (requires --plugin and --fix)")
+	report := fs.String("report", "", "Write a canonical registry-sync-operation report (requires --plugin and --fix)")
+	templateV2 := fs.Bool("template-source-v2", false, "Verify the selected public release-stamped template and emit a v2 custody report")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: wfctl plugin registry-sync [options]
        wfctl plugin registry-sync core [options]
@@ -85,6 +86,16 @@ Options:
 			reportRequested = true
 		}
 	})
+	if *templateV2 {
+		if fs.NArg() != 0 || !exactTarget || !reportRequested || !*fix || *verifyCaps || *report == "" || *pluginFilter != "github" {
+			return fmt.Errorf("--template-source-v2 requires exact target, github catalog, --fix, external --report and no capability execution")
+		}
+		tag, err := registrySyncStableTag(*targetVersion)
+		if err != nil {
+			return err
+		}
+		return runRegistrySyncTemplateV2(*registryDir, *pluginFilter, tag, *report)
+	}
 	if exactTarget || reportRequested {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("unexpected registry-sync arguments: %v", fs.Args())

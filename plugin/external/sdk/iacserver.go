@@ -11,6 +11,7 @@ import (
 
 	goplugin "github.com/GoCodeAlone/go-plugin"
 	"github.com/GoCodeAlone/workflow/interfaces"
+	"github.com/GoCodeAlone/workflow/internal/iaclifecycle"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -220,6 +221,9 @@ func registerIaCServicesOnly(s *grpc.Server, provider any) error {
 	if v, ok := provider.(pb.ResourceDriverServer); ok {
 		if updater, ok := provider.(interfaces.ResourceStateUpdater); ok {
 			pb.RegisterResourceDriverServer(s, &resourceStateUpdateServer{ResourceDriverServer: v, updater: updater})
+			// Only the native Update bridge decodes prior lifecycle metadata.
+			// Custom Plan and Import RPCs retain their own semantics.
+			pb.RegisterResourceLifecycleSupportServer(s, &pb.UnimplementedResourceLifecycleSupportServer{})
 		} else {
 			pb.RegisterResourceDriverServer(s, v)
 		}
@@ -277,6 +281,11 @@ func (s *resourceStateUpdateServer) Update(ctx context.Context, req *pb.Resource
 		if err := decodeMap(state.GetOutputsJson(), &prior.Outputs); err != nil {
 			return nil, status.Error(codes.InvalidArgument, "update prior outputs JSON is invalid")
 		}
+		lifecycle, err := iaclifecycle.Decode(state.GetLifecycleJson())
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "update prior lifecycle JSON is invalid")
+		}
+		prior.Lifecycle = lifecycle
 	}
 	if prior != nil {
 		if err := interfaces.ValidateUpdatePriorState(ref, spec, prior); err != nil {

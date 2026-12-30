@@ -1061,10 +1061,11 @@ func runInfraImport(args []string) error {
 	if err != nil {
 		return err
 	}
-	store, err := resolveStateStore(cfgFile, envName)
+	store, err := wfctlhelpers.ResolveStateStore(cfgFile, envName, currentInfraPluginDir)
 	if err != nil {
 		return fmt.Errorf("resolve state store: %w", err)
 	}
+	defer func() { _ = store.Close() }()
 	if isNoopStateStore(store) {
 		return fmt.Errorf("infra import requires a writable iac.state backend; add an iac.state module before importing %q", spec.Name)
 	}
@@ -1117,11 +1118,30 @@ func runInfraImport(args []string) error {
 	if err := validateStateProviderID(provider, providerType, state); err != nil {
 		return err
 	}
-	if err := store.SaveResource(context.Background(), state); err != nil {
+	if err := saveImportedResource(context.Background(), store, state); err != nil {
 		return fmt.Errorf("save imported state %q: %w", state.Name, err)
 	}
 	fmt.Printf("Imported %q (%s) id=%s provider=%s\n", state.Name, state.Type, state.ProviderID, state.Provider)
 	return nil
+}
+
+type importStateStore interface {
+	GetResource(context.Context, string) (*interfaces.ResourceState, error)
+	SaveResource(context.Context, interfaces.ResourceState) error
+}
+
+// Read the exact destination key, including any backend filename normalization.
+// A provider read cannot establish ownership of a local cleanup journal. Refuse
+// to replace one even when the provider reports a matching ID or generation.
+func saveImportedResource(ctx context.Context, store importStateStore, state interfaces.ResourceState) error {
+	prior, err := store.GetResource(ctx, state.ID)
+	if err != nil {
+		return contextualCLIError{err: cleanupStateError{operation: "journal lookup", name: state.ID, cause: err}}
+	}
+	if prior != nil && prior.Lifecycle != nil {
+		return contextualCLIError{err: fmt.Errorf("%w: refusing to overwrite the existing lifecycle for %q during import", interfaces.ErrValidation, state.ID)}
+	}
+	return store.SaveResource(ctx, state)
 }
 
 func findInfraSpecByName(cfgFile, envName, name string) (interfaces.ResourceSpec, error) {
