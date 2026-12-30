@@ -139,11 +139,12 @@ func (g *ciFixtureGroup) cleanup(ctx context.Context) error {
 		// without retrying or touching the next fixture on an ambiguous result.
 		if ctx.Err() == nil {
 			absent, readErr := g.client.Absent(ctx, f.id)
-			if readErr != nil {
+			switch {
+			case readErr != nil:
 				err = errors.Join(err, fmt.Errorf("absence unconfirmed: %w", readErr))
-			} else if !absent {
+			case !absent:
 				err = errors.Join(err, errors.New("fixture still present"))
-			} else {
+			default:
 				f.absent = true
 			}
 		}

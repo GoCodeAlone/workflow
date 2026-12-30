@@ -185,7 +185,7 @@ func (d *ciDockerFixtures) Create(ctx context.Context, s ciFixtureSpec) (string,
 // output or manufacturing a workload exit error.
 func ciDockerReply(ctx context.Context, result *sandbox.ExecResult, err error) (string, error) {
 	if result == nil {
-		return "", errors.Join(ctx.Err(), err, errors.New("Docker reply unavailable"))
+		return "", errors.Join(ctx.Err(), err, errors.New("no Docker reply available"))
 	}
 	id := strings.TrimSuffix(result.Stdout, "\n")
 	if !validPipelineDockerID(id) {
@@ -193,7 +193,7 @@ func ciDockerReply(ctx context.Context, result *sandbox.ExecResult, err error) (
 		err = errors.Join(err, errors.New("invalid Docker ID receipt"))
 	}
 	if result.ExitCode != 0 {
-		err = errors.Join(err, fmt.Errorf("Docker CLI exit %d", result.ExitCode))
+		err = errors.Join(err, fmt.Errorf("fixture Docker CLI exit %d", result.ExitCode))
 	}
 	return id, errors.Join(ctx.Err(), err)
 }
@@ -203,7 +203,7 @@ func (d *ciDockerFixtures) request(ctx context.Context, id string, args ...strin
 		return err
 	}
 	if _, ok := d.pending[id]; !ok || d.removing != "" {
-		return errors.New("Docker operation requires an owned fixture")
+		return errors.New("an owned fixture is required for this Docker operation")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -213,7 +213,7 @@ func (d *ciDockerFixtures) request(ctx context.Context, id string, args ...strin
 		return err
 	}
 	if reply != id {
-		return errors.New("Docker reply does not match the fixture ID")
+		return errors.New("unexpected fixture ID in Docker reply")
 	}
 	return nil
 }

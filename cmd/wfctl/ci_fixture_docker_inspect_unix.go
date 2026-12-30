@@ -88,7 +88,7 @@ func (d *ciDockerFixtures) inspectID(ctx context.Context, id string) (ciFixtureV
 	}
 	result, err := d.client.Run(ctx, "inspect", "--type", "container", "--format", ciDockerInspection, id)
 	if err != nil || result == nil || result.ExitCode != 0 || ctx.Err() != nil {
-		return view, "", errors.Join(ctx.Err(), err, errors.New("Docker inspection failed"))
+		return view, "", errors.Join(ctx.Err(), err, errors.New("fixture inspection failed"))
 	}
 	var r ciDockerInspectionResult
 	data := []byte(result.Stdout)
