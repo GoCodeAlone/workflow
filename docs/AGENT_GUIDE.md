@@ -81,9 +81,17 @@ actual pinned dependency contracts before modifying an integration.
   discovery/registration and declared capabilities without a core rebuild
   where the extension point exists. If it does not, identify and review the
   smallest generic contract change and compatibility path before relying on
-  it. Do not add vendor-specific branching or customer/deployment identity
-  to generic product logic; explicit configuration, vendor adapters and
-  synthetic test fixtures are legitimate places for scoped identifiers.
+  it. Do not add vendor-specific branching to generic product logic.
+- Never add environment-, customer-, deployment-, runner- or host-specific
+  behavior or hardcoded operational identities anywhere in production/product
+  code, including adapters in environment-named directories such as
+  deploy/staging. Put scoped settings in typed, validated declarative
+  per-environment configuration and infrastructure inputs. Generic OS/platform
+  implementations and vendor API/protocol adapters remain legitimate and
+  reusable; synthetic test fixtures may use fixed synthetic identities.
+  Do not infer authority from labels. No temporary code exceptions, even for
+  urgent operations or pilots. Existing violations are explicit removal debt
+  with an owner and next action, not precedent for new changes.
 - Exercise actual registered entrypoints: matched positive behavior; a
   meaningful rejection of an unregistered/unauthorized or mismatched capability
   with no side effects; and a second implementation using the same contract without core source
@@ -94,8 +102,9 @@ actual pinned dependency contracts before modifying an integration.
   [testing guide](testing.md). A static import check or mock-only unit test
   is not a successful end-to-end registration or provider qualification.
 - Independently review the exact changed source for ownership, API/IDL
-  compatibility, auth/trust, dependency direction, no vendor or customer
-  leakage into generic code, and effective negative tests. Record exact
+  compatibility, auth/trust, dependency direction, no vendor leakage into
+  generic code, no environment-specific product logic or hardcoded runtime
+  identities, and effective negative tests. Record exact
   commit/tree, evidence, unrun gates and any blocker. Follow normal CI and
   repository review/merge protections; neither a successful pilot nor a
   test-only fixture authorizes an architecture shortcut or production effect.
