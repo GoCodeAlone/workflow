@@ -35,7 +35,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}
 
 	cli := copilot.NewClient(&copilot.ClientOptions{
-		CLIPath: cliPath,
+		Connection: copilot.StdioConnection{Path: cliPath},
 	})
 
 	return &Client{
