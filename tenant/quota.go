@@ -2,6 +2,7 @@ package tenant
 
 import (
 	"fmt"
+	"math"
 	"math/bits"
 	"sync"
 	"time"
@@ -74,6 +75,9 @@ func (u *TenantUsage) refillTokens() {
 // a fraction of a token with denominator uint64(time.Minute). Full buckets
 // discard excess credit, including any fraction.
 func refillBucket(tokens, rpm int, remainder uint64, elapsed time.Duration) (int, uint64) {
+	if elapsed <= 0 || tokens < 0 {
+		return tokens, remainder
+	}
 	if rpm <= 0 || tokens >= rpm || elapsed >= time.Minute {
 		return rpm, 0
 	}
@@ -82,10 +86,14 @@ func refillBucket(tokens, rpm int, remainder uint64, elapsed time.Duration) (int
 	hi, lo := bits.Mul64(uint64(elapsed), uint64(rpm))
 	lo, carry := bits.Add64(lo, remainder, 0)
 	whole, remainder := bits.Div64(hi+carry, lo, uint64(time.Minute))
-	if whole >= uint64(rpm-tokens) {
+	if whole > uint64(math.MaxInt) {
 		return rpm, 0
 	}
-	return tokens + int(whole), remainder
+	added := int(whole)
+	if added >= rpm-tokens {
+		return rpm, 0
+	}
+	return tokens + added, remainder
 }
 
 // QuotaRegistry manages quotas and usage tracking for all tenants.
