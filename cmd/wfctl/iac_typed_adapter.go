@@ -43,6 +43,7 @@ import (
 
 	"github.com/GoCodeAlone/workflow/iac/sensitiveinputs"
 	"github.com/GoCodeAlone/workflow/interfaces"
+	"github.com/GoCodeAlone/workflow/internal/iaclifecycle"
 	pb "github.com/GoCodeAlone/workflow/plugin/external/proto"
 )
 
@@ -95,6 +96,7 @@ type typedIaCAdapter struct {
 	resourceDriv    pb.ResourceDriverClient
 	reqMapper       pb.IaCProviderRequirementMapperClient
 	sensitiveInputs pb.ResourceSensitiveInputDeclarerClient
+	hasLifecycle    bool
 
 	// cachedCaps memoizes the plugin's CapabilitiesResponse. Access via
 	// fetchCapabilities — never read this field directly.
@@ -114,6 +116,7 @@ func newTypedIaCAdapter(conn *grpc.ClientConn, registered map[string]bool) *type
 		conn:     conn,
 		required: pb.NewIaCProviderRequiredClient(conn),
 	}
+	a.hasLifecycle = registered[pb.ResourceLifecycleSupport_ServiceDesc.ServiceName]
 	if registered[iacServiceEnumerator] {
 		a.enumerator = pb.NewIaCProviderEnumeratorClient(conn)
 	}
@@ -433,6 +436,9 @@ func (a *typedIaCAdapter) Plan(ctx context.Context, desired []interfaces.Resourc
 	if err != nil {
 		return nil, fmt.Errorf("typed adapter: encode Plan current: %w", err)
 	}
+	if err := iaclifecycle.RequireSupport(a.hasLifecycle, pbCurrent...); err != nil {
+		return nil, err
+	}
 	resp, err := a.required.Plan(ctx, &pb.PlanRequest{Desired: pbDesired, Current: pbCurrent})
 	if err != nil {
 		return nil, err
@@ -495,6 +501,7 @@ func (a *typedIaCAdapter) ResourceDriver(resourceType string) (interfaces.Resour
 		client:          a.resourceDriv,
 		resourceType:    resourceType,
 		sensitiveInputs: a.sensitiveInputs,
+		hasLifecycle:    a.hasLifecycle,
 	}, nil
 }
 
@@ -680,7 +687,15 @@ func (a *typedIaCAdapter) ValidatePlan(plan *interfaces.IaCPlan) []interfaces.Pl
 	}
 	pbPlan, err := planToPB(plan)
 	if err != nil {
+		if errors.Is(err, interfaces.ErrValidation) {
+			return []interfaces.PlanDiagnostic{{Severity: interfaces.PlanDiagnosticError, Message: "invalid resource lifecycle metadata"}}
+		}
 		return nil
+	}
+	for _, action := range pbPlan.GetActions() {
+		if err := iaclifecycle.RequireSupport(a.hasLifecycle, action.GetCurrent()); err != nil {
+			return []interfaces.PlanDiagnostic{{Severity: interfaces.PlanDiagnosticError, Message: err.Error()}}
+		}
 	}
 	resp, err := a.validator.ValidatePlan(context.Background(), &pb.ValidatePlanRequest{Plan: pbPlan})
 	if err != nil {
@@ -771,6 +786,7 @@ type typedResourceDriver struct {
 	client          pb.ResourceDriverClient
 	resourceType    string
 	sensitiveInputs pb.ResourceSensitiveInputDeclarerClient
+	hasLifecycle    bool
 }
 
 var _ interfaces.ResourceSensitiveInputDeclarer = (*typedResourceDriver)(nil)
@@ -832,6 +848,9 @@ func (d *typedResourceDriver) update(ctx context.Context, ref interfaces.Resourc
 		if err != nil {
 			return nil, fmt.Errorf("typed driver: encode Update prior state: %w", err)
 		}
+	}
+	if err := iaclifecycle.RequireSupport(d.hasLifecycle, pbPrior); err != nil {
+		return nil, err
 	}
 	resp, err := d.client.Update(ctx, &pb.ResourceUpdateRequest{ResourceType: d.resourceType, Ref: refToPB(ref), Spec: pbSpec, PriorState: pbPrior})
 	if err != nil {
@@ -1071,6 +1090,10 @@ func specFromPB(s *pb.ResourceSpec) (interfaces.ResourceSpec, error) {
 }
 
 func stateToPB(st *interfaces.ResourceState) (*pb.ResourceState, error) {
+	lifecycle, err := iaclifecycle.Encode(st.Lifecycle)
+	if err != nil {
+		return nil, err
+	}
 	appliedJSON, err := marshalJSONMap(st.AppliedConfig)
 	if err != nil {
 		return nil, err
@@ -1094,12 +1117,17 @@ func stateToPB(st *interfaces.ResourceState) (*pb.ResourceState, error) {
 		CreatedAt:           timeToPB(st.CreatedAt),
 		UpdatedAt:           timeToPB(st.UpdatedAt),
 		LastDriftCheck:      timeToPB(st.LastDriftCheck),
+		LifecycleJson:       lifecycle,
 	}, nil
 }
 
 func stateFromPB(s *pb.ResourceState) (*interfaces.ResourceState, error) {
 	if s == nil {
 		return nil, nil
+	}
+	lifecycle, err := iaclifecycle.Decode(s.GetLifecycleJson())
+	if err != nil {
+		return nil, err
 	}
 	applied, err := unmarshalJSONMap(s.GetAppliedConfigJson())
 	if err != nil {
@@ -1124,6 +1152,7 @@ func stateFromPB(s *pb.ResourceState) (*interfaces.ResourceState, error) {
 		CreatedAt:           timeFromPB(s.GetCreatedAt()),
 		UpdatedAt:           timeFromPB(s.GetUpdatedAt()),
 		LastDriftCheck:      timeFromPB(s.GetLastDriftCheck()),
+		Lifecycle:           lifecycle,
 	}, nil
 }
 

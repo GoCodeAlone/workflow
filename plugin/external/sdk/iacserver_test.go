@@ -94,6 +94,29 @@ func startUpdateProvider(t *testing.T, provider any) *grpc.ClientConn {
 	return conn
 }
 
+func TestSDK_UpdateWithState_LifecycleRegistration(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		provider any
+		want     bool
+	}{
+		{"native", &updateStateProvider{}, true},
+		{"legacy", &updateLegacyProvider{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := startUpdateProvider(t, tc.provider)
+			registry, err := pb.NewPluginServiceClient(conn).GetContractRegistry(t.Context(), &emptypb.Empty{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			services := serviceNamesFromRegistry(registry)
+			if !services[pb.ResourceDriver_ServiceDesc.ServiceName] || services[pb.ResourceLifecycleSupport_ServiceDesc.ServiceName] != tc.want {
+				t.Fatal("unexpected resource update capabilities")
+			}
+		})
+	}
+}
+
 func TestSDK_UpdateWithState_RoundTripAndLegacy(t *testing.T) {
 	provider := &updateStateProvider{}
 	conn := startUpdateProvider(t, provider)
@@ -168,7 +191,7 @@ func TestSDK_UpdateWithState_ApplyWithoutLookupPreservesLegacy(t *testing.T) {
 func TestSDK_UpdateWithState_InvalidPriorNeverMutates(t *testing.T) {
 	outputs, _ := json.Marshal(map[string]any{"rotation_generation": 9})
 	valid := &pb.ResourceUpdateRequest{ResourceType: "infra.fixture", Ref: &pb.ResourceRef{Name: "fixture", Type: "infra.fixture", ProviderId: "fixture-id"}, Spec: &pb.ResourceSpec{Name: "fixture", Type: "infra.fixture"}, PriorState: &pb.ResourceState{Name: "fixture", Type: "infra.fixture", ProviderId: "fixture-id", OutputsJson: outputs}}
-	for _, name := range []string{"missing", "wrong_name", "wrong_type", "wrong_provider_id", "wrong_route_type", "invalid_outputs", "invalid_config"} {
+	for _, name := range []string{"missing", "wrong_name", "wrong_type", "wrong_provider_id", "wrong_route_type", "invalid_outputs", "invalid_config", "unknown_lifecycle_field", "null_lifecycle"} {
 		t.Run(name, func(t *testing.T) {
 			provider := &updateStateProvider{}
 			client := pb.NewResourceDriverClient(startUpdateProvider(t, provider))
@@ -188,6 +211,10 @@ func TestSDK_UpdateWithState_InvalidPriorNeverMutates(t *testing.T) {
 				req.PriorState.OutputsJson = []byte(`{"secret":"sentinel-credential" broken}`)
 			case "invalid_config":
 				req.PriorState.AppliedConfigJson = []byte(`{"secret":"sentinel-credential" broken}`)
+			case "unknown_lifecycle_field":
+				req.PriorState.LifecycleJson = []byte(`{"generation":"g","phase":"active","sentinel-credential":true}`)
+			case "null_lifecycle":
+				req.PriorState.LifecycleJson = []byte("null")
 			}
 			_, err := client.Update(t.Context(), req)
 			if status.Code(err) != codes.InvalidArgument || provider.stateCalls != 0 || provider.legacyCalls != 0 || strings.Contains(err.Error(), "sentinel-credential") {

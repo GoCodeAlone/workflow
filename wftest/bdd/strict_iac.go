@@ -88,6 +88,11 @@ var iacServiceChecks = []iacServiceCheck{
 		_, ok := p.(pb.ResourceDriverServer)
 		return ok
 	}},
+	{pb.ResourceLifecycleSupport_ServiceDesc.ServiceName, func(p any) bool {
+		_, driver := p.(pb.ResourceDriverServer)
+		_, updater := p.(interfaces.ResourceStateUpdater)
+		return driver && updater
+	}},
 	{"workflow.plugin.external.iac.ResourceSensitiveInputDeclarer", func(p any) bool {
 		_, ok := p.(pb.ResourceSensitiveInputDeclarerServer)
 		return ok
