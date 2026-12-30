@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,12 @@ func runCIRun(args []string) error {
 	}
 
 	phaseList := strings.Split(*phases, ",")
+	// Validate the merged test config before an earlier build or deploy can run.
+	if slices.ContainsFunc(phaseList, func(phase string) bool { return strings.TrimSpace(phase) == "test" }) {
+		if _, err := planCITestPhases(ciTest(cfg)); err != nil {
+			return fmt.Errorf("test phase failed: %w", err)
+		}
+	}
 	for _, phase := range phaseList {
 		switch strings.TrimSpace(phase) {
 		case "build":
@@ -293,21 +300,49 @@ func runBuildPhase(build *config.CIBuildConfig, verbose bool) error {
 	return nil
 }
 
+type ciTestPhase struct {
+	name  string
+	phase *config.CITestPhase
+}
+
+// planCITestPhases checks every subphase before the first dependency or command.
+// Only exact service names are accepted. Never print an unrecognized value.
+func planCITestPhases(test *config.CITestConfig) ([]ciTestPhase, error) {
+	if test == nil {
+		return nil, nil
+	}
+	phases := []ciTestPhase{
+		{"unit", test.Unit},
+		{"integration", test.Integration},
+		{"e2e", test.E2E},
+	}
+	for _, p := range phases {
+		if p.phase == nil {
+			continue
+		}
+		for i, dep := range p.phase.Needs {
+			switch {
+			case strings.TrimSpace(dep) == "":
+				return nil, fmt.Errorf("ci.test.%s.needs[%d]: blank dependency", p.name, i)
+			case ephemeralDepArgs(dep) == nil:
+				return nil, fmt.Errorf("ci.test.%s.needs[%d]: unknown dependency (expected postgres, redis or mysql)", p.name, i)
+			case slices.Contains(p.phase.Needs[:i], dep):
+				return nil, fmt.Errorf("ci.test.%s.needs[%d]: duplicate dependency %q", p.name, i, dep)
+			}
+		}
+	}
+	return phases, nil
+}
+
 func runTestPhase(test *config.CITestConfig, verbose bool) error {
 	if test == nil {
 		fmt.Println("No test configuration, skipping test phase")
 		return nil
 	}
-
-	phases := []struct {
-		name  string
-		phase *config.CITestPhase
-	}{
-		{"unit", test.Unit},
-		{"integration", test.Integration},
-		{"e2e", test.E2E},
+	phases, err := planCITestPhases(test)
+	if err != nil {
+		return err
 	}
-
 	for _, p := range phases {
 		if p.phase == nil {
 			continue
@@ -342,13 +377,11 @@ func runTestPhase(test *config.CITestConfig, verbose bool) error {
 	return nil
 }
 
-// startEphemeralDep starts a well-known Docker service for integration tests.
-// dep is a service shorthand like "postgres", "redis", or "mysql".
-func startEphemeralDep(dep string, verbose bool) error {
-	var dockerArgs []string
+// ephemeralDepArgs is the shared service allowlist for planning and startup.
+func ephemeralDepArgs(dep string) []string {
 	switch dep {
 	case "postgres":
-		dockerArgs = []string{
+		return []string{
 			"run", "--rm", "-d",
 			"--name", "wfctl-ci-postgres",
 			"-e", "POSTGRES_PASSWORD=test",
@@ -358,14 +391,14 @@ func startEphemeralDep(dep string, verbose bool) error {
 			"postgres:16-alpine",
 		}
 	case "redis":
-		dockerArgs = []string{
+		return []string{
 			"run", "--rm", "-d",
 			"--name", "wfctl-ci-redis",
 			"-p", "6379:6379",
 			"redis:7-alpine",
 		}
 	case "mysql":
-		dockerArgs = []string{
+		return []string{
 			"run", "--rm", "-d",
 			"--name", "wfctl-ci-mysql",
 			"-e", "MYSQL_ROOT_PASSWORD=test",
@@ -374,8 +407,14 @@ func startEphemeralDep(dep string, verbose bool) error {
 			"mysql:8",
 		}
 	default:
-		fmt.Printf("  warning: unknown dep %q — skipping ephemeral container\n", dep)
 		return nil
+	}
+}
+
+func startEphemeralDep(dep string, verbose bool) error {
+	dockerArgs := ephemeralDepArgs(dep)
+	if dockerArgs == nil {
+		return fmt.Errorf("unknown dependency")
 	}
 
 	fmt.Printf("  starting ephemeral %s...\n", dep)

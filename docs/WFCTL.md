@@ -3204,7 +3204,16 @@ wfctl ci run --phase build,test,deploy --env production
 
 **Build phase** compiles Go binaries (cross-platform), builds container images, and runs asset build commands.
 
-**Test phase** runs unit, integration, and e2e test phases. For integration/e2e phases with `needs:` declared, ephemeral Docker containers (postgres, redis, mysql) are started before tests and removed after.
+**Test phase** runs unit, integration, and e2e tests in that order. Each can request
+ephemeral Docker services with `needs`, for example `needs: [postgres, redis]`.
+Use the exact names `postgres`, `redis`, and `mysql` at most once per test phase.
+Separate phases can request the same service. Omit `needs` or use `[]` for no services.
+
+When `--phase` includes `test`, wfctl checks all three test phases after resolving
+imports and before starting any selected phase. A blank, unsupported, or repeated
+name stops the run, even when `build` comes first. Runs that omit `test` skip this
+check. For valid lists, wfctl starts services before the test command and attempts
+to remove them after the command succeeds.
 
 **Deploy phase** is a placeholder in Tier 1 — full provider implementations (k8s, aws-ecs, etc.) ship in Tier 2.
 
