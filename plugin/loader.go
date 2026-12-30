@@ -3,6 +3,7 @@ package plugin
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"sort"
 	"strings"
@@ -177,33 +178,80 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 		return err
 	}
 
-	// Register capability contracts.
-	for _, c := range p.Capabilities() {
-		if err := l.capabilityReg.RegisterContract(c); err != nil {
-			return fmt.Errorf("plugin %q: register contract %q: %w", manifest.Name, c.Name, err)
-		}
-	}
-
-	// Register capability providers from manifest declarations.
+	// Capture each plugin contribution once, before changing loader state.
+	// Copy factory maps so subsequent plugin getters cannot change validated
+	// contributions by mutating their own previously returned maps.
+	// Registration is owned by the caller during engine assembly; this does
+	// not serialize arbitrary concurrent loader calls or plugin side effects.
+	contracts := p.Capabilities()
+	var providers []capability.ProviderRegistration
 	for _, decl := range manifest.Capabilities {
 		if decl.Role == "provider" {
-			if err := l.capabilityReg.RegisterProvider(decl.Name, manifest.Name, decl.Priority, reflect.TypeOf((*EnginePlugin)(nil)).Elem()); err != nil {
-				return fmt.Errorf("plugin %q: register provider for %q: %w", manifest.Name, decl.Name, err)
+			providers = append(providers, capability.ProviderRegistration{
+				CapabilityName: decl.Name,
+				ProviderEntry: capability.ProviderEntry{
+					PluginName: manifest.Name, Priority: decl.Priority,
+					InterfaceImpl: reflect.TypeOf((*EnginePlugin)(nil)).Elem(),
+				},
+			})
+		}
+	}
+	overridable := maps.Clone(l.overridableTypes)
+	for _, t := range manifest.OverridableTypes {
+		overridable[t] = true
+	}
+
+	modules := maps.Clone(p.ModuleFactories())
+	steps := maps.Clone(p.StepFactories())
+	triggers := maps.Clone(p.TriggerFactories())
+	handlers := maps.Clone(p.WorkflowHandlers())
+	targets := maps.Clone(p.DeployTargets())
+	sidecars := maps.Clone(p.SidecarProviders())
+	for _, err := range []error{
+		checkContributionConflicts(l.moduleFactories, modules, overridable, allowOverride, manifest.Name, "module type"),
+		checkContributionConflicts(l.stepFactories, steps, overridable, allowOverride, manifest.Name, "step type"),
+		checkContributionConflicts(l.triggerFactories, triggers, overridable, allowOverride, manifest.Name, "trigger type"),
+		checkContributionConflicts(l.handlerFactories, handlers, overridable, allowOverride, manifest.Name, "workflow handler type"),
+		checkContributionConflicts(l.deployTargets, targets, overridable, allowOverride, manifest.Name, "deploy target"),
+		checkContributionConflicts(l.sidecarProviders, sidecars, overridable, allowOverride, manifest.Name, "sidecar provider"),
+	} {
+		if err != nil {
+			return err
+		}
+	}
+	moduleSchemas := p.ModuleSchemas()
+	stepSchemas := p.StepSchemas()
+	wiring := p.WiringHooks()
+	var preInit []WiringHook
+	if preInitProvider, ok := p.(PreInitWiringHookProvider); ok {
+		preInit = preInitProvider.PreInitWiringHooks()
+	}
+	transforms := p.ConfigTransformHooks()
+
+	// Malformed schema entries must not panic after the registry transaction.
+	for _, schema := range moduleSchemas {
+		if schema == nil {
+			return fmt.Errorf("plugin %q: nil module schema", manifest.Name)
+		}
+	}
+	for _, list := range [][]*schema.StepSchema{stepSchemas, manifest.StepSchemas} {
+		for _, schema := range list {
+			if schema == nil {
+				return fmt.Errorf("plugin %q: nil step schema", manifest.Name)
 			}
 		}
 	}
 
-	// Record any types this plugin declares as overridable.
-	for _, t := range manifest.OverridableTypes {
-		l.overridableTypes[t] = true
+	// All ordinary fallible validation is complete before publishing any
+	// contributions. Capability readers retain the same registry instance.
+	if err := l.capabilityReg.RegisterBatch(contracts, providers); err != nil {
+		return fmt.Errorf("plugin %q: %w", manifest.Name, err)
 	}
+	l.overridableTypes = overridable
 
 	// Register module factories — conflict on duplicate type unless override allowed or type is overridable.
-	for typeName, factory := range p.ModuleFactories() {
+	for typeName, factory := range modules {
 		if _, exists := l.moduleFactories[typeName]; exists {
-			if !allowOverride && !l.overridableTypes[typeName] {
-				return fmt.Errorf("plugin %q: module type %q already registered", manifest.Name, typeName)
-			}
 			if l.overridableTypes[typeName] {
 				slog.Info("plugin replacing overridable module type", "plugin", manifest.Name, "type", typeName)
 			} else {
@@ -214,11 +262,8 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	}
 
 	// Register step factories — conflict on duplicate type unless override allowed or type is overridable.
-	for typeName, factory := range p.StepFactories() {
+	for typeName, factory := range steps {
 		if _, exists := l.stepFactories[typeName]; exists {
-			if !allowOverride && !l.overridableTypes[typeName] {
-				return fmt.Errorf("plugin %q: step type %q already registered", manifest.Name, typeName)
-			}
 			if l.overridableTypes[typeName] {
 				slog.Info("plugin replacing overridable step type", "plugin", manifest.Name, "type", typeName)
 			} else {
@@ -229,11 +274,8 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	}
 
 	// Register trigger factories — conflict on duplicate type unless override allowed or type is overridable.
-	for typeName, factory := range p.TriggerFactories() {
+	for typeName, factory := range triggers {
 		if _, exists := l.triggerFactories[typeName]; exists {
-			if !allowOverride && !l.overridableTypes[typeName] {
-				return fmt.Errorf("plugin %q: trigger type %q already registered", manifest.Name, typeName)
-			}
 			if l.overridableTypes[typeName] {
 				slog.Info("plugin replacing overridable trigger type", "plugin", manifest.Name, "type", typeName)
 			} else {
@@ -244,11 +286,8 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	}
 
 	// Register workflow handler factories — conflict on duplicate type unless override allowed or type is overridable.
-	for typeName, factory := range p.WorkflowHandlers() {
+	for typeName, factory := range handlers {
 		if _, exists := l.handlerFactories[typeName]; exists {
-			if !allowOverride && !l.overridableTypes[typeName] {
-				return fmt.Errorf("plugin %q: workflow handler type %q already registered", manifest.Name, typeName)
-			}
 			if l.overridableTypes[typeName] {
 				slog.Info("plugin replacing overridable workflow handler type", "plugin", manifest.Name, "type", typeName)
 			} else {
@@ -259,12 +298,12 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	}
 
 	// Register module schemas.
-	for _, s := range p.ModuleSchemas() {
+	for _, s := range moduleSchemas {
 		l.schemaRegistry.Register(s)
 	}
 
 	// Register step schemas.
-	for _, s := range p.StepSchemas() {
+	for _, s := range stepSchemas {
 		l.stepSchemaRegistry.Register(s)
 	}
 	// Also load step schemas from manifest (for external plugins with plugin.json).
@@ -275,20 +314,15 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	}
 
 	// Collect wiring hooks.
-	l.wiringHooks = append(l.wiringHooks, p.WiringHooks()...)
-	if preInitProvider, ok := p.(PreInitWiringHookProvider); ok {
-		l.preInitWiringHooks = append(l.preInitWiringHooks, preInitProvider.PreInitWiringHooks()...)
-	}
+	l.wiringHooks = append(l.wiringHooks, wiring...)
+	l.preInitWiringHooks = append(l.preInitWiringHooks, preInit...)
 
 	// Collect config transform hooks.
-	l.configTransformHooks = append(l.configTransformHooks, p.ConfigTransformHooks()...)
+	l.configTransformHooks = append(l.configTransformHooks, transforms...)
 
 	// Register deploy targets — conflict on duplicate name unless override allowed or type is overridable.
-	for name, target := range p.DeployTargets() {
+	for name, target := range targets {
 		if _, exists := l.deployTargets[name]; exists {
-			if !allowOverride && !l.overridableTypes[name] {
-				return fmt.Errorf("plugin %q: deploy target %q already registered", manifest.Name, name)
-			}
 			if l.overridableTypes[name] {
 				slog.Info("plugin replacing overridable deploy target", "plugin", manifest.Name, "target", name)
 			} else {
@@ -299,11 +333,8 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	}
 
 	// Register sidecar providers — conflict on duplicate type unless override allowed or type is overridable.
-	for typeName, provider := range p.SidecarProviders() {
+	for typeName, provider := range sidecars {
 		if _, exists := l.sidecarProviders[typeName]; exists {
-			if !allowOverride && !l.overridableTypes[typeName] {
-				return fmt.Errorf("plugin %q: sidecar provider %q already registered", manifest.Name, typeName)
-			}
 			if l.overridableTypes[typeName] {
 				slog.Info("plugin replacing overridable sidecar provider", "plugin", manifest.Name, "type", typeName)
 			} else {
@@ -314,6 +345,20 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	}
 
 	l.plugins = append(l.plugins, p)
+	return nil
+}
+
+// checkContributionConflicts performs the same duplicate/override validation
+// for each typed contribution registry without mutating it.
+func checkContributionConflicts[T any](existing, incoming map[string]T, overridable map[string]bool, allowOverride bool, pluginName, kind string) error {
+	if allowOverride {
+		return nil
+	}
+	for name := range incoming {
+		if _, exists := existing[name]; exists && !overridable[name] {
+			return fmt.Errorf("plugin %q: %s %q already registered", pluginName, kind, name)
+		}
+	}
 	return nil
 }
 

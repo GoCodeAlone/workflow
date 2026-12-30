@@ -2,6 +2,7 @@ package capability
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"sort"
 	"sync"
@@ -39,14 +40,16 @@ func NewRegistry() *Registry {
 // Returns an error if a contract with the same name already exists
 // but has a different InterfaceType.
 func (r *Registry) RegisterContract(c Contract) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return registerContract(r.contracts, c)
+}
+
+func registerContract(contracts map[string]Contract, c Contract) error {
 	if c.Name == "" {
 		return fmt.Errorf("capability: contract name is required")
 	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if existing, ok := r.contracts[c.Name]; ok {
+	if existing, ok := contracts[c.Name]; ok {
 		if existing.InterfaceType != c.InterfaceType {
 			return fmt.Errorf("capability: contract %q already registered with different interface type (existing: %v, new: %v)",
 				c.Name, existing.InterfaceType, c.InterfaceType)
@@ -54,8 +57,45 @@ func (r *Registry) RegisterContract(c Contract) error {
 		// Same name and same type — allow re-registration (idempotent).
 		return nil
 	}
+	contracts[c.Name] = c
+	return nil
+}
 
-	r.contracts[c.Name] = c
+// ProviderRegistration binds a provider to the capability it implements.
+type ProviderRegistration struct {
+	CapabilityName string
+	ProviderEntry
+}
+
+// RegisterBatch registers contracts and providers as one transaction. If any
+// registration fails, neither contracts nor providers are changed. Existing
+// registrations keep their ordering and the same idempotency rules.
+func (r *Registry) RegisterBatch(contracts []Contract, providers []ProviderRegistration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	staged := maps.Clone(r.contracts)
+	for _, c := range contracts {
+		if err := registerContract(staged, c); err != nil {
+			return fmt.Errorf("register contract %q: %w", c.Name, err)
+		}
+	}
+	for _, p := range providers {
+		if err := validateProvider(staged, p.CapabilityName); err != nil {
+			return fmt.Errorf("register provider for %q: %w", p.CapabilityName, err)
+		}
+	}
+	r.contracts = staged
+	for _, p := range providers {
+		r.providers[p.CapabilityName] = append(r.providers[p.CapabilityName], p.ProviderEntry)
+	}
+	return nil
+}
+
+func validateProvider(contracts map[string]Contract, name string) error {
+	if _, ok := contracts[name]; !ok {
+		return fmt.Errorf("capability: %q is not a registered capability", name)
+	}
 	return nil
 }
 
@@ -65,8 +105,8 @@ func (r *Registry) RegisterProvider(capabilityName, pluginName string, priority 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if _, ok := r.contracts[capabilityName]; !ok {
-		return fmt.Errorf("capability: %q is not a registered capability", capabilityName)
+	if err := validateProvider(r.contracts, capabilityName); err != nil {
+		return err
 	}
 
 	r.providers[capabilityName] = append(r.providers[capabilityName], ProviderEntry{
