@@ -35,7 +35,8 @@ func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
 			return nil, fmt.Errorf("create data directory: %w", err)
 		}
 	}
-	dsn := dbPath + "?_journal_mode=WAL&_busy_timeout=5000"
+	// Acquire the SQLite writer before sampling time or authorizing a lifecycle transition.
+	dsn := dbPath + "?_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -54,7 +55,7 @@ func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	)`
-	if _, err := db.Exec(createSQL); err != nil {
+	if _, err := db.Exec(createSQL + ";" + lifecycleSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create table: %w", err)
 	}
@@ -155,7 +156,7 @@ func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Environment, e
 	return envs, rows.Err()
 }
 
-// Update modifies an existing environment. UpdatedAt is set to now.
+// Update modifies an unmanaged environment. Managed IDs return sql.ErrNoRows.
 func (s *SQLiteStore) Update(ctx context.Context, env *Environment) error {
 	env.UpdatedAt = time.Now().UTC()
 
@@ -170,7 +171,7 @@ func (s *SQLiteStore) Update(ctx context.Context, env *Environment) error {
 
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE environments SET workflow_id=?, name=?, provider=?, region=?, config=?, secrets=?, status=?, updated_at=?
-		 WHERE id=?`,
+		 WHERE id=? AND NOT EXISTS (SELECT 1 FROM environment_lifecycle WHERE environment_id=environments.id)`,
 		env.WorkflowID, env.Name, env.Provider, env.Region,
 		string(configJSON), string(secretsJSON), env.Status,
 		env.UpdatedAt.Format(time.RFC3339), env.ID,
@@ -185,9 +186,10 @@ func (s *SQLiteStore) Update(ctx context.Context, env *Environment) error {
 	return nil
 }
 
-// Delete removes an environment by ID.
+// Delete removes an unmanaged environment. Managed IDs return sql.ErrNoRows.
 func (s *SQLiteStore) Delete(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM environments WHERE id = ?`, id)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM environments
+		WHERE id=? AND NOT EXISTS (SELECT 1 FROM environment_lifecycle WHERE environment_id=environments.id)`, id)
 	if err != nil {
 		return err
 	}
