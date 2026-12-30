@@ -979,6 +979,14 @@ func (app *serverApp) registerPostStartServices(logger *slog.Logger) error {
 		}
 	}
 
+	// Environment management includes raw configuration and credentials. Bind
+	// this delegate to current admin authority on each engine registration.
+	envDelegate := app.services.envMux
+	if envDelegate != nil {
+		auth, _ := engine.GetApp().SvcRegistry()["admin-auth"].(*module.JWTAuthModule)
+		envDelegate = auth.RequireCurrentAdmin(envDelegate)
+	}
+
 	// Register all delegate service modules with the new Application
 	delegateServices := map[string]http.Handler{
 		"admin-timeline-mgmt":   app.services.timelineMux,
@@ -987,7 +995,7 @@ func (app *serverApp) registerPostStartServices(logger *slog.Logger) error {
 		"admin-dlq-mgmt":        app.services.dlqMux,
 		"admin-billing-mgmt":    app.services.billingMux,
 		"admin-native-plugins":  app.services.nativeHandler,
-		"admin-env-mgmt":        app.services.envMux,
+		"admin-env-mgmt":        envDelegate,
 		"admin-cloud-providers": app.services.cloudMux,
 		"admin-plugin-registry": app.services.pluginRegMux,
 		"admin-ingest-mgmt":     app.services.ingestMux,
