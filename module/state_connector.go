@@ -18,6 +18,35 @@ type ResourceStateMapping struct {
 	InstanceIDKey string // Field in resource data that maps to state machine instance ID
 }
 
+// Keep the built-in listener in the ordinary handler chain so replacing a
+// handler still detaches it. Strict dispatch recognizes this concrete type.
+type stateConnectorListener struct {
+	engine     *StateMachineEngine
+	engineName string
+	connector  *StateMachineStateConnector
+}
+
+func (l *stateConnectorListener) targets(visit func(*StateTracker, string)) {
+	for _, mapping := range l.connector.mappings {
+		if mapping.StateMachine == l.engineName || strings.HasSuffix(l.engineName, "."+mapping.StateMachine) {
+			visit(l.connector.stateTracker, mapping.ResourceType)
+		}
+	}
+}
+
+func (l *stateConnectorListener) HandleTransition(_ context.Context, event TransitionEvent) error {
+	// Even a retained handler invoked directly cannot publish a strict state.
+	l.engine.mutex.RLock()
+	strict := l.engine.authorityStore != nil || (l.engine.persistence != nil && l.engine.persistence.strictEnabled())
+	l.engine.mutex.RUnlock()
+	if !strict {
+		l.targets(func(tracker *StateTracker, resource string) {
+			tracker.SetState(resource, event.InstanceID(), event.ToState, event.Data)
+		})
+	}
+	return nil
+}
+
 // StateMachineStateConnector connects state machines to state tracking
 type StateMachineStateConnector struct {
 	name          string
@@ -100,44 +129,30 @@ func (c *StateMachineStateConnector) Start(ctx context.Context) error {
 
 	// Set up transition listeners for each state machine
 	for engineName, engine := range c.stateMachines {
-		// Create a listener for this engine
-		engine.AddTransitionListener(func(event TransitionEvent) {
-			// Find mappings that use this state machine
-			for _, mapping := range c.mappings {
-				if mapping.StateMachine == engineName ||
-					strings.HasSuffix(engineName, "."+mapping.StateMachine) {
-					// When a transition occurs, update the state tracker
-					c.stateTracker.SetState(
-						mapping.ResourceType,
-						event.InstanceID(),
-						event.ToState,
-						event.Data,
-					)
-				}
-			}
-		})
+		engine.addTransitionListener(&stateConnectorListener{engine: engine, engineName: engineName, connector: c})
 	}
 
 	// Set up initial state for all existing instances
 	for _, mapping := range c.mappings {
 		if engine, ok := c.findStateMachineByName(mapping.StateMachine); ok {
-			// Get all instances for this engine
-			instances, err := engine.GetAllInstancesSnapshot()
-			if err == nil {
-				for _, instance := range instances {
-					// Set the initial state in the tracker
-					c.stateTracker.SetState(
-						mapping.ResourceType,
-						instance.ID,
-						instance.CurrentState,
-						instance.Data,
-					)
-				}
-			}
+			c.seedTracker(engine, mapping.ResourceType)
 		}
 	}
 
 	return nil
+}
+
+// Serialize snapshot and publication with strict completion. Otherwise an
+// older startup or refresh snapshot could overwrite a newer tracker entry.
+func (c *StateMachineStateConnector) seedTracker(engine *StateMachineEngine, resourceType string) {
+	engine.mutex.RLock()
+	defer engine.mutex.RUnlock()
+	instances, err := engine.allInstancesSnapshotLocked()
+	if err == nil {
+		for _, instance := range instances {
+			c.stateTracker.SetState(resourceType, instance.ID, instance.CurrentState, instance.Data)
+		}
+	}
 }
 
 // findStateMachineByName finds a state machine engine by name or suffix
@@ -183,8 +198,9 @@ func (c *StateMachineStateConnector) UpdateResourceState(resourceType, resourceI
 		return fmt.Errorf("state machine not found: %s", mapping.StateMachine)
 	}
 
-	// Get instance state
-	instance, err := engine.GetInstanceSnapshot(resourceID)
+	engine.mutex.RLock()
+	defer engine.mutex.RUnlock()
+	instance, err := engine.instanceSnapshotLocked(resourceID)
 	if err != nil {
 		return fmt.Errorf("failed to get state machine instance: %w", err)
 	}
