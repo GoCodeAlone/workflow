@@ -2660,6 +2660,75 @@ var ResourceDriver_ServiceDesc = grpc.ServiceDesc{
 	Metadata: "iac.proto",
 }
 
+// ResourceLifecycleSupportClient is the client API for ResourceLifecycleSupport service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Registered by the SDK only for a native state-aware ResourceDriver.
+// Service presence tells clients that Update decodes lifecycle_json.
+// It does not attest to provider behavior or grant lifecycle authority.
+type ResourceLifecycleSupportClient interface {
+}
+
+type resourceLifecycleSupportClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewResourceLifecycleSupportClient(cc grpc.ClientConnInterface) ResourceLifecycleSupportClient {
+	return &resourceLifecycleSupportClient{cc}
+}
+
+// ResourceLifecycleSupportServer is the server API for ResourceLifecycleSupport service.
+// All implementations must embed UnimplementedResourceLifecycleSupportServer
+// for forward compatibility.
+//
+// Registered by the SDK only for a native state-aware ResourceDriver.
+// Service presence tells clients that Update decodes lifecycle_json.
+// It does not attest to provider behavior or grant lifecycle authority.
+type ResourceLifecycleSupportServer interface {
+	mustEmbedUnimplementedResourceLifecycleSupportServer()
+}
+
+// UnimplementedResourceLifecycleSupportServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedResourceLifecycleSupportServer struct{}
+
+func (UnimplementedResourceLifecycleSupportServer) mustEmbedUnimplementedResourceLifecycleSupportServer() {
+}
+func (UnimplementedResourceLifecycleSupportServer) testEmbeddedByValue() {}
+
+// UnsafeResourceLifecycleSupportServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to ResourceLifecycleSupportServer will
+// result in compilation errors.
+type UnsafeResourceLifecycleSupportServer interface {
+	mustEmbedUnimplementedResourceLifecycleSupportServer()
+}
+
+func RegisterResourceLifecycleSupportServer(s grpc.ServiceRegistrar, srv ResourceLifecycleSupportServer) {
+	// If the following call panics, it indicates UnimplementedResourceLifecycleSupportServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&ResourceLifecycleSupport_ServiceDesc, srv)
+}
+
+// ResourceLifecycleSupport_ServiceDesc is the grpc.ServiceDesc for ResourceLifecycleSupport service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var ResourceLifecycleSupport_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "workflow.plugin.external.iac.ResourceLifecycleSupport",
+	HandlerType: (*ResourceLifecycleSupportServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams:     []grpc.StreamDesc{},
+	Metadata:    "iac.proto",
+}
+
 const (
 	IaCStateBackend_Configure_FullMethodName        = "/workflow.plugin.external.iac.IaCStateBackend/Configure"
 	IaCStateBackend_GetState_FullMethodName         = "/workflow.plugin.external.iac.IaCStateBackend/GetState"

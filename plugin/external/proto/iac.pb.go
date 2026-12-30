@@ -972,8 +972,10 @@ type ResourceState struct {
 	CreatedAt      *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt      *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	LastDriftCheck *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=last_drift_check,json=lastDriftCheck,proto3" json:"last_drift_check,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Same strict ResourceLifecycle JSON as IaCState. Empty means absent.
+	LifecycleJson []byte `protobuf:"bytes,15,opt,name=lifecycle_json,json=lifecycleJson,proto3" json:"lifecycle_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ResourceState) Reset() {
@@ -1100,6 +1102,13 @@ func (x *ResourceState) GetUpdatedAt() *timestamppb.Timestamp {
 func (x *ResourceState) GetLastDriftCheck() *timestamppb.Timestamp {
 	if x != nil {
 		return x.LastDriftCheck
+	}
+	return nil
+}
+
+func (x *ResourceState) GetLifecycleJson() []byte {
+	if x != nil {
+		return x.LifecycleJson
 	}
 	return nil
 }
@@ -7737,7 +7746,7 @@ const file_iac_proto_rawDesc = "" +
 	"\x04tier\x18\x02 \x01(\x05R\x04tier\x12\x1e\n" +
 	"\n" +
 	"operations\x18\x03 \x03(\tR\n" +
-	"operations\"\xaf\x04\n" +
+	"operations\"\xd6\x04\n" +
 	"\rResourceState\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -7757,7 +7766,8 @@ const file_iac_proto_rawDesc = "" +
 	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
 	"updated_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12D\n" +
-	"\x10last_drift_check\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\x0elastDriftCheck\"\xad\x02\n" +
+	"\x10last_drift_check\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\x0elastDriftCheck\x12%\n" +
+	"\x0elifecycle_json\x18\x0f \x01(\fR\rlifecycleJson\"\xad\x02\n" +
 	"\x0eResourceOutput\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1f\n" +
@@ -8340,7 +8350,8 @@ const file_iac_proto_rawDesc = "" +
 	"\x05Scale\x122.workflow.plugin.external.iac.ResourceScaleRequest\x1a3.workflow.plugin.external.iac.ResourceScaleResponse\x12\x82\x01\n" +
 	"\vHealthCheck\x128.workflow.plugin.external.iac.ResourceHealthCheckRequest\x1a9.workflow.plugin.external.iac.ResourceHealthCheckResponse\x12x\n" +
 	"\rSensitiveKeys\x122.workflow.plugin.external.iac.SensitiveKeysRequest\x1a3.workflow.plugin.external.iac.SensitiveKeysResponse\x12u\n" +
-	"\fTroubleshoot\x121.workflow.plugin.external.iac.TroubleshootRequest\x1a2.workflow.plugin.external.iac.TroubleshootResponse2\x85\a\n" +
+	"\fTroubleshoot\x121.workflow.plugin.external.iac.TroubleshootRequest\x1a2.workflow.plugin.external.iac.TroubleshootResponse2\x1a\n" +
+	"\x18ResourceLifecycleSupport2\x85\a\n" +
 	"\x0fIaCStateBackend\x12l\n" +
 	"\tConfigure\x12..workflow.plugin.external.iac.ConfigureRequest\x1a/.workflow.plugin.external.iac.ConfigureResponse\x12i\n" +
 	"\bGetState\x12-.workflow.plugin.external.iac.GetStateRequest\x1a..workflow.plugin.external.iac.GetStateResponse\x12l\n" +
@@ -8734,7 +8745,7 @@ func file_iac_proto_init() {
 			NumEnums:      10,
 			NumMessages:   136,
 			NumExtensions: 0,
-			NumServices:   18,
+			NumServices:   19,
 		},
 		GoTypes:           file_iac_proto_goTypes,
 		DependencyIndexes: file_iac_proto_depIdxs,

@@ -28,6 +28,7 @@ import (
 
 	"github.com/GoCodeAlone/workflow/iac/sensitiveinputs"
 	"github.com/GoCodeAlone/workflow/interfaces"
+	"github.com/GoCodeAlone/workflow/internal/iaclifecycle"
 	pb "github.com/GoCodeAlone/workflow/plugin/external/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -243,6 +244,7 @@ type resourceDriverAdapter struct {
 	client          pb.ResourceDriverClient
 	resourceType    string
 	sensitiveInputs pb.ResourceSensitiveInputDeclarerClient
+	hasLifecycle    bool
 }
 
 var _ interfaces.ResourceSensitiveInputDeclarer = (*resourceDriverAdapter)(nil)
@@ -317,6 +319,9 @@ func (r *resourceDriverAdapter) update(ctx context.Context, ref interfaces.Resou
 		if err != nil {
 			return nil, fmt.Errorf("providerclient: encode Update prior state: %w", err)
 		}
+	}
+	if err := iaclifecycle.RequireSupport(r.hasLifecycle, pbPrior); err != nil {
+		return nil, err
 	}
 	resp, err := r.client.Update(ctx, &pb.ResourceUpdateRequest{
 		ResourceType: r.resourceType,
@@ -586,6 +591,7 @@ type Adapter struct {
 	jobCanceler     *jobCancelerAdapter     // nil when IaCServiceJobCanceler not advertised
 	resourceDriver  pb.ResourceDriverClient // nil when IaCServiceResourceDriver not advertised
 	sensitiveInputs pb.ResourceSensitiveInputDeclarerClient
+	hasLifecycle    bool
 
 	// Capabilities cache. Populated on first call to fetchCapabilities via
 	// capsOnce; reused for the adapter's lifetime (capabilities don't change
@@ -634,6 +640,7 @@ func New(conn grpc.ClientConnInterface, advertisedServices map[string]bool) *Ada
 		conn:     conn,
 		required: pb.NewIaCProviderRequiredClient(conn),
 	}
+	a.hasLifecycle = advertisedServices[pb.ResourceLifecycleSupport_ServiceDesc.ServiceName]
 	if advertisedServices[IaCServiceRegionLister] {
 		a.regionLister = &regionListerImpl{client: pb.NewIaCProviderRegionListerClient(conn)}
 	}
@@ -770,6 +777,9 @@ func (a *Adapter) Plan(ctx context.Context, desired []interfaces.ResourceSpec, c
 	if err != nil {
 		return nil, fmt.Errorf("providerclient: encode Plan current: %w", err)
 	}
+	if err := iaclifecycle.RequireSupport(a.hasLifecycle, pbCurrent...); err != nil {
+		return nil, err
+	}
 	resp, err := a.required.Plan(ctx, &pb.PlanRequest{Desired: pbDesired, Current: pbCurrent})
 	if err != nil {
 		return nil, err
@@ -855,6 +865,7 @@ func (a *Adapter) ResourceDriver(resourceType string) (interfaces.ResourceDriver
 		client:          a.resourceDriver,
 		resourceType:    resourceType,
 		sensitiveInputs: a.sensitiveInputs,
+		hasLifecycle:    a.hasLifecycle,
 	}, nil
 }
 
@@ -1019,6 +1030,10 @@ func specsToPB(specs []interfaces.ResourceSpec) ([]*pb.ResourceSpec, error) {
 }
 
 func stateToPB(st *interfaces.ResourceState) (*pb.ResourceState, error) {
+	lifecycle, err := iaclifecycle.Encode(st.Lifecycle)
+	if err != nil {
+		return nil, err
+	}
 	appliedJSON, err := marshalJSONMap(st.AppliedConfig)
 	if err != nil {
 		return nil, err
@@ -1042,12 +1057,17 @@ func stateToPB(st *interfaces.ResourceState) (*pb.ResourceState, error) {
 		CreatedAt:           timeToPB(st.CreatedAt),
 		UpdatedAt:           timeToPB(st.UpdatedAt),
 		LastDriftCheck:      timeToPB(st.LastDriftCheck),
+		LifecycleJson:       lifecycle,
 	}, nil
 }
 
 func stateFromPB(s *pb.ResourceState) (*interfaces.ResourceState, error) {
 	if s == nil {
 		return nil, nil
+	}
+	lifecycle, err := iaclifecycle.Decode(s.GetLifecycleJson())
+	if err != nil {
+		return nil, err
 	}
 	applied, err := unmarshalJSONMap(s.GetAppliedConfigJson())
 	if err != nil {
@@ -1072,6 +1092,7 @@ func stateFromPB(s *pb.ResourceState) (*interfaces.ResourceState, error) {
 		CreatedAt:           timeFromPB(s.GetCreatedAt()),
 		UpdatedAt:           timeFromPB(s.GetUpdatedAt()),
 		LastDriftCheck:      timeFromPB(s.GetLastDriftCheck()),
+		Lifecycle:           lifecycle,
 	}, nil
 }
 

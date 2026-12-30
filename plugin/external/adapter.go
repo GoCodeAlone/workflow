@@ -652,7 +652,8 @@ func (a *ExternalPluginAdapter) advertisedOptionalIaCServices() map[string]bool 
 			providerclient.IaCServiceDriftDetector,
 			providerclient.IaCServiceRunner,
 			providerclient.IaCServiceJobCanceler,
-			providerclient.IaCServiceResourceDriver:
+			providerclient.IaCServiceResourceDriver,
+			pb.ResourceLifecycleSupport_ServiceDesc.ServiceName:
 			out[d.ServiceName] = true
 		}
 	}
@@ -673,7 +674,8 @@ func (a *ExternalPluginAdapter) advertisedOptionalIaCServices() map[string]bool 
 // (no wiring needed — not an iac.provider plugin).
 //
 // Optional services (IaCProviderRegionLister, IaCProviderDriftDetector,
-// IaCProviderRunner, IaCProviderJobCanceler, ResourceDriver) are collected from
+// IaCProviderRunner, IaCProviderJobCanceler, ResourceDriver) and the
+// ResourceLifecycleSupport marker are collected from
 // the ContractRegistry by advertisedOptionalIaCServices and forwarded to
 // providerclient.New.
 // Optional gRPC clients are constructed only for advertised services, so the

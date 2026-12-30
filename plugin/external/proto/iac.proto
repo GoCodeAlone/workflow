@@ -155,6 +155,11 @@ service ResourceDriver {
   rpc Troubleshoot(TroubleshootRequest) returns (TroubleshootResponse);
 }
 
+// Registered by the SDK only for a native state-aware ResourceDriver.
+// Service presence tells clients that Update decodes lifecycle_json.
+// It does not attest to provider behavior or grant lifecycle authority.
+service ResourceLifecycleSupport {}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Common typed messages.
 //
@@ -227,6 +232,8 @@ message ResourceState {
   google.protobuf.Timestamp created_at = 12;
   google.protobuf.Timestamp updated_at = 13;
   google.protobuf.Timestamp last_drift_check = 14;
+  // Same strict ResourceLifecycle JSON as IaCState. Empty means absent.
+  bytes lifecycle_json = 15;
 }
 
 // ResourceOutput mirrors interfaces.ResourceOutput. The sensitive map is
