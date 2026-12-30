@@ -427,59 +427,27 @@ func (j *JWTAuthModule) handleUpdateProfile(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	j.mu.Lock()
-	if req.Name != "" {
-		user.Name = req.Name
+	user, exists, persistErr := j.updateCurrentUser(user.Email, user.ID, func(next *User) {
+		if req.Name != "" {
+			next.Name = req.Name
+		}
+	})
+	if persistErr != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "user update could not be persisted"})
+		return
 	}
-	j.mu.Unlock()
-
-	// Write-through to persistence
-	if j.persistence != nil {
-		_ = j.persistence.SaveUser(UserRecord{
-			ID:           user.ID,
-			Email:        user.Email,
-			Name:         user.Name,
-			PasswordHash: user.PasswordHash,
-			Metadata:     user.Metadata,
-			CreatedAt:    user.CreatedAt,
-		})
+	if !exists {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "authentication required"})
+		return
 	}
 
 	_ = json.NewEncoder(w).Encode(j.buildUserResponse(user))
 }
 
 func (j *JWTAuthModule) extractUserFromRequest(r *http.Request) (*User, error) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return nil, fmt.Errorf("authorization header required")
-	}
-
-	tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-	if tokenStr == authHeader {
-		return nil, fmt.Errorf("bearer token required")
-	}
-
-	token, err := j.parseToken(tokenStr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid token")
-	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok || !token.Valid {
-		return nil, fmt.Errorf("invalid token claims")
-	}
-
-	email, ok := claims["email"].(string)
-	if !ok {
-		return nil, fmt.Errorf("email not found in token")
-	}
-
-	user, exists := j.lookupUser(email)
-	if !exists {
-		return nil, fmt.Errorf("user not found")
-	}
-
-	return user, nil
+	return j.currentAccessPrincipal(r)
 }
 
 func (j *JWTAuthModule) generateToken(user *User) (string, error) {
@@ -593,7 +561,8 @@ func (j *JWTAuthModule) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, exists := j.lookupUser(email)
+	id, _ := claims["sub"].(string)
+	user, exists := j.currentUserSnapshot(email, id)
 	if !exists {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "user not found"})
@@ -991,28 +960,16 @@ func (j *JWTAuthModule) handleUpdateUserRole(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if target.Metadata == nil {
-		target.Metadata = make(map[string]any)
+	target, found, persistErr := j.setCurrentUserRole(target.Email, target.ID, req.Role)
+	if persistErr != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "user update could not be persisted"})
+		return
 	}
-	target.Metadata["role"] = req.Role
-
-	if j.userStore != nil {
-		_ = j.userStore.UpdateUserMetadata(target.ID, target.Metadata)
-	} else {
-		j.mu.Lock()
-		j.users[target.Email] = target
-		j.mu.Unlock()
-		// Write-through to persistence
-		if j.persistence != nil {
-			_ = j.persistence.SaveUser(UserRecord{
-				ID:           target.ID,
-				Email:        target.Email,
-				Name:         target.Name,
-				PasswordHash: target.PasswordHash,
-				Metadata:     target.Metadata,
-				CreatedAt:    target.CreatedAt,
-			})
-		}
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "user not found"})
+		return
 	}
 
 	_ = json.NewEncoder(w).Encode(j.buildUserResponse(target))

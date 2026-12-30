@@ -15,9 +15,19 @@ import (
 
 func boundaryToken(t *testing.T, issuer string, audience any) string {
 	t.Helper()
+	return boundaryTokenKind(t, issuer, audience, true)
+}
+
+func boundaryTokenKind(t *testing.T, issuer string, audience any, refresh bool) string {
+	t.Helper()
 	claims := jwt.MapClaims{
-		"sub": "boundary-user", "email": "boundary@example.invalid", "type": "refresh",
+		"sub": "boundary-user", "email": "boundary@example.invalid",
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
+	}
+	if refresh {
+		claims["type"] = "refresh"
+	} else {
+		claims["jti"] = "boundary-access-token"
 	}
 	if issuer != "" {
 		claims["iss"] = issuer
@@ -74,9 +84,14 @@ func TestJWTAuthEnvironmentBoundary(t *testing.T) {
 						t.Fatal("unexpected authentication boundary result")
 					}
 
-					// Profile parsing and refresh must use the same boundary as Authenticate.
+					// Profile requires a current access credential with the same environment boundary.
+					// A refresh credential is never a profile credential.
 					req := httptest.NewRequest(http.MethodGet, "/auth/profile", nil)
 					req.Header.Set("Authorization", "Bearer "+token)
+					if user, err := m.extractUserFromRequest(req); err == nil || user != nil {
+						t.Fatal("refresh credential accepted for profile")
+					}
+					req.Header.Set("Authorization", "Bearer "+boundaryTokenKind(t, tc.issuer, tc.audience, false))
 					user, profileErr := m.extractUserFromRequest(req)
 					if (profileErr == nil && user != nil) != tc.valid {
 						t.Fatal("profile entry point bypassed the boundary")
