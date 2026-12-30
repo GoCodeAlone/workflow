@@ -184,9 +184,10 @@ func reportCleanup353(request string) int {
 func driveCleanup353(t *testing.T, entry, name string) {
 	require.True(t, isolatedCleanup353())
 	needs := []string{"postgres", "redis"}
-	if name == "postgres" {
+	switch name {
+	case "postgres":
 		needs = needs[:1]
-	} else if name == "replaced" {
+	case "replaced":
 		needs = needs[1:]
 	}
 	test := &config.CITestConfig{Integration: &config.CITestPhase{Command: "marker-integration", Needs: needs}}
