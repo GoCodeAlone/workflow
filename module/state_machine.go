@@ -655,6 +655,10 @@ func (e *StateMachineEngine) CreateWorkflow(
 func (e *StateMachineEngine) GetInstanceSnapshot(id string) (*WorkflowInstance, error) {
 	e.mutex.RLock()
 	defer e.mutex.RUnlock()
+	return e.instanceSnapshotLocked(id)
+}
+
+func (e *StateMachineEngine) instanceSnapshotLocked(id string) (*WorkflowInstance, error) {
 	inst, ok := e.instances[id]
 	if !ok {
 		return nil, fmt.Errorf("workflow instance %q not found", id)
@@ -665,6 +669,10 @@ func (e *StateMachineEngine) GetInstanceSnapshot(id string) (*WorkflowInstance, 
 func (e *StateMachineEngine) GetAllInstancesSnapshot() ([]*WorkflowInstance, error) {
 	e.mutex.RLock()
 	defer e.mutex.RUnlock()
+	return e.allInstancesSnapshotLocked()
+}
+
+func (e *StateMachineEngine) allInstancesSnapshotLocked() ([]*WorkflowInstance, error) {
 	instances := make([]*WorkflowInstance, 0, len(e.instances))
 	for _, inst := range e.instances {
 		snapshot, err := e.authoritySnapshotLocked(inst)
@@ -972,24 +980,19 @@ type TransitionListener func(event TransitionEvent)
 
 // AddTransitionListener registers a function to be called on every transition
 func (e *StateMachineEngine) AddTransitionListener(listener TransitionListener) {
-	// Create a transition handler that will call our listener
-	if !e.HasTransitionHandler() {
-		// Create a composite handler if there isn't one already
-		e.SetTransitionHandler(NewCompositeTransitionHandler())
-	}
+	e.addTransitionListener(NewListenerAdapter(listener))
+}
 
-	// Get the existing handler and cast to composite if possible
-	handler := e.GetTransitionHandler()
-	if composite, ok := handler.(*CompositeTransitionHandler); ok {
-		// Add our listener adapter to the composite handler
-		composite.AddHandler(NewListenerAdapter(listener))
-	} else {
-		// Create a new composite handler with the existing handler and our listener
-		composite := NewCompositeTransitionHandler()
-		composite.AddHandler(handler)                      // Add the existing handler
-		composite.AddHandler(NewListenerAdapter(listener)) // Add our listener
-		e.SetTransitionHandler(composite)
+func (e *StateMachineEngine) addTransitionListener(listener TransitionHandler) {
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
+	composite, ok := e.transitionHandler.(*CompositeTransitionHandler)
+	if !ok {
+		composite = NewCompositeTransitionHandler()
+		composite.AddHandler(e.transitionHandler)
+		e.transitionHandler = composite
 	}
+	composite.AddHandler(listener)
 }
 
 // GetTransitionHandler returns the current transition handler
@@ -1066,15 +1069,17 @@ func (c *CompositeTransitionHandler) AddHandler(handler TransitionHandler) {
 	c.handlers = append(c.handlers, handler)
 }
 
-// HandleTransition calls all handlers in sequence
-func (c *CompositeTransitionHandler) HandleTransition(ctx context.Context, event TransitionEvent) error {
+func (c *CompositeTransitionHandler) snapshot() []TransitionHandler {
 	c.mutex.RLock()
 	handlers := make([]TransitionHandler, len(c.handlers))
 	copy(handlers, c.handlers)
 	c.mutex.RUnlock()
+	return handlers
+}
 
-	// Call all handlers in sequence
-	for _, handler := range handlers {
+// HandleTransition calls all handlers in sequence
+func (c *CompositeTransitionHandler) HandleTransition(ctx context.Context, event TransitionEvent) error {
+	for _, handler := range c.snapshot() {
 		if err := handler.HandleTransition(ctx, event); err != nil {
 			return err
 		}

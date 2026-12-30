@@ -404,7 +404,7 @@ func (e *StateMachineEngine) strictTriggerLocked(ctx context.Context, id, edge s
 		err := func() error {
 			e.mutex.Unlock()
 			defer e.mutex.Lock()
-			return handler.HandleTransition(ctx, event)
+			return runStrictHandler(ctx, handler, event, make(map[*CompositeTransitionHandler]bool))
 		}()
 		if err != nil {
 			return fmt.Errorf("strict transition callback outcome requires reconciliation: %w", err)
@@ -445,6 +445,15 @@ func (e *StateMachineEngine) strictTriggerLocked(ctx context.Context, id, edge s
 			next.Error = "Workflow ended in error state"
 		}
 	}
+	// Stage detached event edits for each tracker, never the full persisted
+	// instance or a map still owned by a callback. Validate before finish.
+	updates := e.strictConnectorTargetsLocked()
+	for i := range updates {
+		updates[i].data, err = strictCloneData(edits)
+		if err != nil {
+			return err
+		}
+	}
 	latest, err := store.finishStrictWorkflow(ctx, claim, next)
 	if err != nil {
 		return err
@@ -452,8 +461,77 @@ func (e *StateMachineEngine) strictTriggerLocked(ctx context.Context, id, edge s
 	e.instances[id] = latest.instance
 	e.authorityRevisions[id] = latest.revision
 	e.clearUncertainLocked(id)
+	// SetState stores synchronously and dispatches notifications asynchronously.
+	// Keep the writes ordered with the local revision before admitting another edge.
+	for _, u := range updates {
+		u.tracker.SetState(u.resourceType, id, latest.instance.CurrentState, u.data)
+	}
 	return nil
 }
+
+type strictConnectorUpdate struct {
+	tracker      *StateTracker
+	resourceType string
+	data         map[string]any
+}
+
+// Keep the normal callback order, skipping only built-in connectors, including
+// those in a composite borrowed from a different (possibly legacy) engine.
+func runStrictHandler(ctx context.Context, handler TransitionHandler, event TransitionEvent, active map[*CompositeTransitionHandler]bool) error {
+	switch h := handler.(type) {
+	case *CompositeTransitionHandler:
+		if active[h] {
+			return fmt.Errorf("cyclic strict transition handler")
+		}
+		active[h] = true
+		defer delete(active, h)
+		for _, child := range h.snapshot() {
+			if err := runStrictHandler(ctx, child, event, active); err != nil {
+				return err
+			}
+		}
+	case *stateConnectorListener:
+		return nil
+	default:
+		return handler.HandleTransition(ctx, event)
+	}
+	return nil
+}
+
+// A connector may have started or been detached while callbacks ran. Inspect
+// only the current concrete chain without invoking user code. A saved handler,
+// replayed event or nested transition cannot supply a target for this claim.
+func (e *StateMachineEngine) strictConnectorTargetsLocked() []strictConnectorUpdate {
+	var updates []strictConnectorUpdate
+	seen := make(map[*CompositeTransitionHandler]bool)
+	add := func(tracker *StateTracker, resource string) {
+		for _, u := range updates {
+			if u.tracker == tracker && u.resourceType == resource {
+				return
+			}
+		}
+		updates = append(updates, strictConnectorUpdate{tracker: tracker, resourceType: resource})
+	}
+	var collect func(TransitionHandler)
+	collect = func(handler TransitionHandler) {
+		switch h := handler.(type) {
+		case *CompositeTransitionHandler:
+			if !seen[h] {
+				seen[h] = true
+				for _, child := range h.snapshot() {
+					collect(child)
+				}
+			}
+		case *stateConnectorListener:
+			if h.engine == e {
+				h.targets(add)
+			}
+		}
+	}
+	collect(e.transitionHandler)
+	return updates
+}
+
 func (e *StateMachineEngine) authorityReadCopyLocked(inst *WorkflowInstance) (*WorkflowInstance, error) {
 	if e.authorityStore != nil {
 		return strictCopyInstance(inst)
