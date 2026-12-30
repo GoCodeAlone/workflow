@@ -198,8 +198,14 @@ func buildWithDockerfile(ctr config.CIContainerTarget, tag string, dryRun bool, 
 	cmd := exec.Command("docker", args...)
 	cmd.Stdout = out
 	cmd.Stderr = out
-	cmd.Env = append(os.Environ(), "DOCKER_BUILDKIT=1")
+	cmd.Env = dockerBuildEnv()
 	return cmd.Run()
+}
+
+// Require BuildKit only for the build child. os/exec uses the last value
+// for duplicate keys, preserving the caller's builder and Docker config.
+func dockerBuildEnv() []string {
+	return append(os.Environ(), "DOCKER_BUILDKIT=1")
 }
 
 func buildWithKo(ctr config.CIContainerTarget, tag string, dryRun bool, out io.Writer) error {

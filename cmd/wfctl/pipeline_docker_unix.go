@@ -66,7 +66,13 @@ type pipelineDockerProcessGroupKey struct{}
 
 var pipelineDockerTLSNames = [3]string{"ca.pem", "cert.pem", "key.pem"}
 
-func resolvePipelineDockerClient(ctx context.Context) (_ *pipelineDockerClient, resolveErr error) {
+func resolvePipelineDockerClient(ctx context.Context) (*pipelineDockerClient, error) {
+	return resolvePipelineDockerClientWithPolicy(ctx, false)
+}
+
+// Apply the caller's transport restriction before loading any remote
+// credentials or sending a daemon identity request.
+func resolvePipelineDockerClientWithPolicy(ctx context.Context, localOnly bool) (_ *pipelineDockerClient, resolveErr error) {
 	phase := "docker_resolve_cli"
 	defer func() {
 		if resolveErr != nil {
@@ -128,6 +134,9 @@ func resolvePipelineDockerClient(ctx context.Context) (_ *pipelineDockerClient, 
 	}
 	if err := validatePipelineDockerEndpoint(endpoint.Host); err != nil {
 		return nil, err
+	}
+	if localOnly && !strings.HasPrefix(endpoint.Host, "unix://") {
+		return nil, fmt.Errorf("CI dependencies require a local Docker socket")
 	}
 	phase = "docker_resolve_tls"
 	var material [3][]byte

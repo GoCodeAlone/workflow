@@ -3212,8 +3212,44 @@ Separate phases can request the same service. Omit `needs` or use `[]` for no se
 When `--phase` includes `test`, wfctl checks all three test phases after resolving
 imports and before starting any selected phase. A blank, unsupported, or repeated
 name stops the run, even when `build` comes first. Runs that omit `test` skip this
-check. For valid lists, wfctl starts services before the test command and attempts
-to remove them after the command succeeds.
+check.
+
+Fixture services require Linux or macOS, a local Docker Unix socket and
+preloaded images. The client uses an isolated Docker configuration and
+does not pull images or pass registry credentials. Remote contexts and
+unsupported platforms fail closed when starting dependencies. Commands
+without dependencies need no Docker client.
+
+| Service | Local image | Host endpoint | Private tmpfs limit and mount |
+| --- | --- | --- | --- |
+| postgres | `postgres:16-alpine` | `127.0.0.1:5432` | 256 MiB at `/var/lib/postgresql/data` |
+| redis | `redis:7-alpine` | `127.0.0.1:6379` | 64 MiB at `/data` |
+| mysql | `mysql:8` | `127.0.0.1:3306` | 512 MiB at `/var/lib/mysql` |
+
+Use these disposable databases on a trusted development host. The test
+credentials are fixed and visible to local Docker users. The ports must
+be free. A second run cannot share a fixture or reclaim its port. Allow
+space for database initialization within each limit. Readiness requires
+both a healthy in-container probe and a reachable loopback port within
+60 seconds per service.
+
+After a successful command, wfctl checks the original identities again,
+removes each verified container by full ID in declaration order and
+checks that both the ID and its alias are absent. Only then does it
+report success or continue. The first failure or cancellation stops
+further removals. A lost removal reply can leave an object already gone.
+Check each reported disposition before retrying.
+
+For unresolved fixtures, keep the owner ID and the private directory
+`${XDG_STATE_HOME:-$HOME/.local/state}/wfctl/ci-fixtures/<owner>/`.
+The JSON journal records the pinned daemon, process identities, attempted
+CID files and returned IDs. The run owner should confirm the processes
+have stopped and reconcile each private CID with the journal on that
+exact daemon. Before any manual removal, verify the full container ID,
+owner, phase and service labels, unique name, image, loopback port and
+single bounded data mount. Leave missing or contradictory evidence for
+manual investigation. Never remove by name or prune other containers.
+A failed command can leave running containers using memory and ports.
 
 **Deploy phase** is a placeholder in Tier 1 — full provider implementations (k8s, aws-ecs, etc.) ship in Tier 2.
 

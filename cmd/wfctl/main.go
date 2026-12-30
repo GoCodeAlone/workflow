@@ -276,9 +276,9 @@ func main() {
 	// commands (e.g. wfctl mcp, wfctl run) can be interrupted cleanly.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 
-	// Bind docs to the same signal context without changing the shared registry API.
+	// The invoke step resolves these handlers lazily and only passes argv.
 	registry.Register("docs", func(args []string) error { return runDocsContext(ctx, args) })
-	dispatchErr := cliHandler.DispatchContext(ctx, os.Args[1:])
+	dispatchErr := dispatchWithCI(ctx, cliHandler, registry, newCIRunner(), os.Args[1:])
 	// Release signal resources before waiting for the update notice or exiting.
 	stop()
 
@@ -308,6 +308,13 @@ func main() {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// Bind the caller's cancellation to CI without bypassing cmd-ci or changing
+// the shared command registry. Each CLI invocation owns its registry.
+func dispatchWithCI(ctx context.Context, handler *handlers.CLIWorkflowHandler, registry *module.CLICommandRegistry, runner ciRunner, args []string) error {
+	registry.Register("ci", func(argv []string) error { return runner.runCI(ctx, argv) })
+	return handler.DispatchContext(ctx, args)
 }
 
 func lookupDynamicCLICommand(cmd string) (*CLIRegistryEntry, error) {
