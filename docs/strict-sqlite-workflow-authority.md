@@ -68,6 +68,17 @@ read observation is possible; stale local revisions are not eligible for a
 subsequent edge. No generic recovery, expiry, retry, rollback of an external
 effect, or automatic clearing of pending receipts is provided.
 
+The built-in `state.connector` updates its local tracker only after strict
+finish and readback succeed. A refused or uncertain finish leaves the tracked
+source in place. The transition update carries a detached copy of the event
+edits. Business handlers and public transition listeners still run before
+finish, so receiving an event does not confirm a commit. The engine checks
+its registered composite chain after callbacks, including connectors started
+during a callback. Replacing the chain detaches the connector. Calling a saved
+handler from a custom wrapper cannot publish a strict update. Use an
+unambiguous engine mapping per resource at startup. Tracker notifications
+remain asynchronous. Unmarked engines retain their existing connector timing.
+
 The strict read/write path shares the existing SQLite PersistenceStore and
 state-machine definitions. It does not change the existing Workflow recovery
 receipt semantics on unmarked databases and does not make external side
