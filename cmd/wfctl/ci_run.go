@@ -277,6 +277,7 @@ func runBuildPhase(build *config.CIBuildConfig, verbose bool) error {
 		}
 
 		cmd := exec.Command("docker", "build", "-f", dockerfile, "-t", imageName, context) //nolint:gosec // args are from config
+		cmd.Env = dockerBuildEnv()
 		if verbose {
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
