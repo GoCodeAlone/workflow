@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,6 +15,10 @@ import (
 )
 
 func runCI(args []string) error {
+	return newCIRunner().runCI(context.Background(), args)
+}
+
+func (r ciRunner) runCI(ctx context.Context, args []string) error {
 	if len(args) < 1 {
 		return ciUsage()
 	}
@@ -23,7 +28,7 @@ func runCI(args []string) error {
 	case "plan":
 		return runCIPlan(args[1:])
 	case "run":
-		return runCIRun(args[1:])
+		return r.runCIRun(ctx, args[1:])
 	case "init":
 		return runCIInit(args[1:])
 	case "validate":

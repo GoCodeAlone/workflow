@@ -11,12 +11,15 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/GoCodeAlone/workflow/config"
 )
 
 func runCIRun(args []string) error {
+	return newCIRunner().runCIRun(context.Background(), args)
+}
+
+func (r ciRunner) runCIRun(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("ci run", flag.ContinueOnError)
 	configFile := fs.String("config", "app.yaml", "Workflow config file")
 	phases := fs.String("phase", "build,test", "Comma-separated phases: build, test, deploy")
@@ -46,6 +49,9 @@ func runCIRun(args []string) error {
 		}
 	}
 	for _, phase := range phaseList {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		switch strings.TrimSpace(phase) {
 		case "build":
 			if len(cfg.Services) > 0 {
@@ -58,13 +64,13 @@ func runCIRun(args []string) error {
 			}
 		case "test":
 			if !hasConfiguredTests(ciTest(cfg)) {
-				if err := runDefaultGoTests(*verbose); err != nil {
+				if err := runDefaultGoTests(ctx); err != nil {
 					return fmt.Errorf("test phase failed: %w", err)
 				}
 				continue
 			}
-			if err := runTestPhase(ciTest(cfg), *verbose); err != nil {
-				return fmt.Errorf("test phase failed: %w", err)
+			if err := r.runTestPhase(ctx, ciTest(cfg)); err != nil {
+				return contextualCLIError{err: fmt.Errorf("test phase failed: %w", err)}
 			}
 		case "deploy":
 			if *env == "" {
@@ -123,12 +129,10 @@ func hasConfiguredTests(test *config.CITestConfig) bool {
 	return test.Unit != nil || test.Integration != nil || test.E2E != nil
 }
 
-func runDefaultGoTests(_ bool) error {
+func runDefaultGoTests(ctx context.Context) error {
 	fmt.Println("No test configuration, running go test ./...")
-	cmd := exec.Command("go", "test", "./...")
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	cmd := exec.CommandContext(ctx, "go", "test", "./...")
+	return runCITestCommand(ctx, cmd)
 }
 
 func runMigrationDeployGuard(configFile, envName, pluginDir string, cfg *config.WorkflowConfig) error {
@@ -321,10 +325,11 @@ func planCITestPhases(test *config.CITestConfig) ([]ciTestPhase, error) {
 			continue
 		}
 		for i, dep := range p.phase.Needs {
+			_, known := ciFixtureTemplate(dep)
 			switch {
 			case strings.TrimSpace(dep) == "":
 				return nil, fmt.Errorf("ci.test.%s.needs[%d]: blank dependency", p.name, i)
-			case ephemeralDepArgs(dep) == nil:
+			case !known:
 				return nil, fmt.Errorf("ci.test.%s.needs[%d]: unknown dependency (expected postgres, redis or mysql)", p.name, i)
 			case slices.Contains(p.phase.Needs[:i], dep):
 				return nil, fmt.Errorf("ci.test.%s.needs[%d]: duplicate dependency %q", p.name, i, dep)
@@ -334,9 +339,13 @@ func planCITestPhases(test *config.CITestConfig) ([]ciTestPhase, error) {
 	return phases, nil
 }
 
-func runTestPhase(test *config.CITestConfig, verbose bool) error {
+func runTestPhase(test *config.CITestConfig, _ bool) error {
+	return newCIRunner().runTestPhase(context.Background(), test)
+}
+
+func (r ciRunner) runTestPhase(ctx context.Context, test *config.CITestConfig) error {
 	if test == nil {
-		fmt.Println("No test configuration, skipping test phase")
+		fmt.Fprintln(r.out, "No test configuration, skipping test phase")
 		return nil
 	}
 	phases, err := planCITestPhases(test)
@@ -347,94 +356,14 @@ func runTestPhase(test *config.CITestConfig, verbose bool) error {
 		if p.phase == nil {
 			continue
 		}
-
-		// Spin up ephemeral deps (e.g. postgres, redis) via Docker before running tests.
-		for _, dep := range p.phase.Needs {
-			if err := startEphemeralDep(dep, verbose); err != nil {
-				return fmt.Errorf("start dep %s for %s tests: %w", dep, p.name, err)
-			}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-
-		fmt.Printf("Running %s tests...\n", p.name)
-		start := time.Now()
-
-		cmd := exec.Command("sh", "-c", p.phase.Command) //nolint:gosec // command is from config
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("%s tests failed: %w", p.name, err)
-		}
-		fmt.Printf("  %s tests passed (%s)\n", p.name, time.Since(start).Truncate(time.Millisecond))
-
-		// Tear down ephemeral deps after tests complete.
-		for _, dep := range p.phase.Needs {
-			if err := stopEphemeralDep(dep, verbose); err != nil {
-				fmt.Printf("  warning: failed to stop dep %s: %v\n", dep, err)
-			}
+		if err := r.runSubphase(ctx, p.name, p.phase.Needs, p.phase.Command); err != nil {
+			return err
 		}
 	}
-
-	return nil
-}
-
-// ephemeralDepArgs is the shared service allowlist for planning and startup.
-func ephemeralDepArgs(dep string) []string {
-	switch dep {
-	case "postgres":
-		return []string{
-			"run", "--rm", "-d",
-			"--name", "wfctl-ci-postgres",
-			"-e", "POSTGRES_PASSWORD=test",
-			"-e", "POSTGRES_USER=test",
-			"-e", "POSTGRES_DB=test",
-			"-p", "5432:5432",
-			"postgres:16-alpine",
-		}
-	case "redis":
-		return []string{
-			"run", "--rm", "-d",
-			"--name", "wfctl-ci-redis",
-			"-p", "6379:6379",
-			"redis:7-alpine",
-		}
-	case "mysql":
-		return []string{
-			"run", "--rm", "-d",
-			"--name", "wfctl-ci-mysql",
-			"-e", "MYSQL_ROOT_PASSWORD=test",
-			"-e", "MYSQL_DATABASE=test",
-			"-p", "3306:3306",
-			"mysql:8",
-		}
-	default:
-		return nil
-	}
-}
-
-func startEphemeralDep(dep string, verbose bool) error {
-	dockerArgs := ephemeralDepArgs(dep)
-	if dockerArgs == nil {
-		return fmt.Errorf("unknown dependency")
-	}
-
-	fmt.Printf("  starting ephemeral %s...\n", dep)
-	cmd := exec.Command("docker", dockerArgs...) //nolint:gosec // args are controlled constants
-	if verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-	}
-	return cmd.Run()
-}
-
-// stopEphemeralDep stops and removes a previously started ephemeral dep container.
-func stopEphemeralDep(dep string, verbose bool) error {
-	containerName := "wfctl-ci-" + dep
-	cmd := exec.Command("docker", "rm", "-f", containerName) //nolint:gosec // name is controlled
-	if verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-	}
-	return cmd.Run()
+	return ctx.Err()
 }
 
 func runDeployPhase(deploy *config.CIDeployConfig, envName string, verbose bool) error {
