@@ -65,10 +65,9 @@ func (m *IaCModule) Init(app modular.Application) error {
 		}
 		m.store = store
 	default:
-		// Not a core in-process backend — consult the plugin-backend registry.
-		// The engine populates iacStateBackendRegistryInstance at plugin-load
-		// time; a resolved backend is served over gRPC via grpcIaCStateStore.
-		if client, ok := iacStateBackendRegistryInstance.resolve(m.backend); ok {
+		// Not a core backend: resolve only the plugin backend owned by this
+		// application. The typed gRPC state-store contract is unchanged.
+		if client, ok := pluginBackendsForApp(app).resolveState(m.backend); ok {
 			store := newGRPCIaCStateStore(client)
 			if err := store.Configure(context.Background(), m.backend, m.config); err != nil {
 				// codes.Unimplemented means the loaded plugin is an older build

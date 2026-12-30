@@ -1193,13 +1193,16 @@ func TestInspectRootRejectsCgoConditionalCanonicalFiles(t *testing.T) {
 }
 
 func TestRunAcceptsGeneratedUIDependencyBins(t *testing.T) {
-	for _, profile := range []string{"current legacy", "scoped provider first"} {
+	for _, profile := range []string{"current legacy", "scoped provider first", "application owned"} {
 		t.Run(profile, func(t *testing.T) {
 			var root string
-			if profile == "current legacy" {
+			switch profile {
+			case "current legacy":
 				root = legacyCurrentFixture(t)
-			} else {
+			case "scoped provider first":
 				root = writeFixture(t, false)
+			case "application owned":
+				root = ownedBackendFixture(t)
 			}
 			writeTestFile(t, root, "go.mod", "module "+workflowModulePath+"\n\ngo 1.26.5\n")
 			writeTestFile(t, root, ".phase-b-complete", "")
@@ -1211,8 +1214,23 @@ func TestRunAcceptsGeneratedUIDependencyBins(t *testing.T) {
 			}
 			createSymlink(t, "../vite/bin/vite.js", filepath.Join(bins, "vite"))
 			var stdout, stderr strings.Builder
-			if exit := run([]string{"--root", root}, &stdout, &stderr); exit != 0 {
-				t.Fatalf("actual-root CLI must accept generated UI dependency bins: exit=%d stdout=%s stderr=%s", exit, stdout.String(), stderr.String())
+			if profile == "application owned" {
+				if exit := run([]string{"--root", root}, &stdout, &stderr); exit != 0 {
+					t.Fatalf("actual-root CLI must accept generated UI dependency bins with owning scope: exit=%d stdout=%s stderr=%s", exit, stdout.String(), stderr.String())
+				}
+				return
+			}
+			// The two historical profiles still accept generated UI bins in
+			// fixture mode, but production must refuse their unscoped authority.
+			if exit := run([]string{"--fixture-root", root}, &stdout, &stderr); exit != 0 {
+				t.Fatalf("historical fixture must accept generated UI dependency bins: exit=%d stdout=%s stderr=%s", exit, stdout.String(), stderr.String())
+			}
+			stdout.Reset()
+			stderr.Reset()
+			if exit := run([]string{"--root", root}, &stdout, &stderr); exit != 1 ||
+				!strings.Contains(stdout.String(), "production requires exact application-owned") ||
+				strings.Count(stdout.String(), "VIOLATION:") != 1 {
+				t.Fatalf("historical production profile must refuse ownership only: exit=%d stdout=%s stderr=%s", exit, stdout.String(), stderr.String())
 			}
 		})
 	}
@@ -1245,4 +1263,74 @@ func TestInspectRootStillRejectsBoundaryDriftWithGeneratedUI(t *testing.T) {
 	source := strings.Replace(validRegistrySource, "\tkubernetesBackendRegistry[clusterType] = factory", "\treturn\n\tkubernetesBackendRegistry[clusterType] = factory", 1)
 	writeTestFile(t, root, registryFile, source)
 	assertViolation(t, inspectRoot(root, true), "RegisterKubernetesBackend must preserve its exact signature and sole direct registry assignment")
+}
+
+func ownedBackendFixture(t *testing.T) string {
+	t.Helper()
+	root := writeFixture(t, true)
+	start := strings.Index(validRegistrySource, "func (m *PlatformKubernetes) Init(")
+	end := strings.Index(validRegistrySource[start:], "\n}") + start + 2
+	if start < 0 || end <= start {
+		t.Fatal("missing fixture Init boundary")
+	}
+	writeTestFile(t, root, registryFile, validRegistrySource[:start]+ownedCurrentInitSource+validRegistrySource[end:])
+	writeTestFile(t, root, pluginRegistryFile, "package module\n"+legacyCurrentReservedMapSource+"\n"+ownedLegacyRegisterSource+"\n")
+	writeTestFile(t, root, ownedBackendScopeFile, "package module\n"+strings.Join([]string{
+		ownedScopeBindSource, ownedScopeResolveSource, ownedScopePrepareSource, ownedScopeStageSource, ownedScopeKubeSource,
+	}, "\n"))
+	return root
+}
+
+func TestInspectRootRequiresApplicationOwnedBackendProfile(t *testing.T) {
+	t.Run("matched_owned_profile", func(t *testing.T) {
+		assertClean(t, inspectRoot(ownedBackendFixture(t), false))
+	})
+	t.Run("historical_global_profile_rejected_in_production", func(t *testing.T) {
+		root := legacyCurrentFixture(t)
+		writeTestFile(t, root, "go.mod", "module "+workflowModulePath+"\n\ngo 1.27.2\n")
+		writeTestFile(t, root, ".phase-b-complete", "")
+		writeTestFile(t, root, ".phase-c-complete", "")
+		assertViolation(t, inspectRoot(root, false), "production requires exact application-owned")
+	})
+	t.Run("historical_unscoped_fallback_profile_rejected_in_production", func(t *testing.T) {
+		assertViolation(t, inspectRoot(writeFixture(t, true), false), "production requires exact application-owned")
+	})
+	for _, tc := range []struct{ name, path, before, after string }{
+		{"global_fallback_route", registryFile, "pluginBackendsForApp(app).resolveKube(clusterType)", "kubernetesBackendClientRegistryInstance.resolve(clusterType)"},
+		{"wrong_app_lookup", ownedBackendScopeFile, "owned := r.bound && r.app == app", "owned := r.bound"},
+		{"wrong_app_binding", ownedBackendScopeFile, "same := r.bound && r.app == app", "same := r.bound"},
+		{"reserved_guard_bypass", ownedBackendScopeFile, "reservedKubernetesBackendTypes, owner", "nil, owner"},
+		{"reserved_name_normalization_bypass", ownedBackendScopeFile, "name := strings.TrimSpace(raw)", "name := raw"},
+		{"early_publication", ownedBackendScopeFile, "r.pending = true", "r.kube = stagedKube"},
+		{"legacy_wrapper_accepts_unscoped", pluginRegistryFile, "return fmt.Errorf(\"kubernetes backend registration %q requires an application-scoped PluginBackendRegistry\", name)", "return nil"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := ownedBackendFixture(t)
+			data, err := os.ReadFile(filepath.Join(root, tc.path))
+			if err != nil || !strings.Contains(string(data), tc.before) {
+				t.Fatalf("mutation did not match input: %v", err)
+			}
+			writeTestFile(t, root, tc.path, strings.Replace(string(data), tc.before, tc.after, 1))
+			assertViolation(t, inspectRoot(root, false), "production requires exact application-owned")
+		})
+	}
+	t.Run("escaped_global_reference", func(t *testing.T) {
+		root := ownedBackendFixture(t)
+		writeTestFile(t, root, "module/escaped_scope.go", "package module\nvar escaped = kubernetesBackendClientRegistryInstance\n")
+		assertViolation(t, inspectRoot(root, false), "process-global plugin backend registry reference is prohibited")
+	})
+	t.Run("escaped_state_global_reference", func(t *testing.T) {
+		root := ownedBackendFixture(t)
+		writeTestFile(t, root, "module/escaped_scope.go", "package module\nvar escaped = iacStateBackendRegistryInstance\n")
+		assertViolation(t, inspectRoot(root, false), "process-global plugin backend registry reference is prohibited")
+	})
+	t.Run("conditional_scope_file", func(t *testing.T) {
+		root := ownedBackendFixture(t)
+		data, err := os.ReadFile(filepath.Join(root, ownedBackendScopeFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, root, ownedBackendScopeFile, "//go:build never\n\n"+string(data))
+		assertViolation(t, inspectRoot(root, false), "canonical Kubernetes boundary file must be unconditional")
+	})
 }

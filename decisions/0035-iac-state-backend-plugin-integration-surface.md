@@ -34,3 +34,29 @@ A focused read of `plugin/external/sdk/`, `plugin/external/adapter.go`, `engine.
 - **`iac.proto` is touched again** — the `ListBackendNames` RPC. Additive; the strict-contracts invariants (no structpb, etc.) are unaffected.
 - **Deferred limitation:** pure-storage plugins (no IaC provider) cannot use `ServeIaCPlugin` until it is refactored for multiple served objects — out of scope; revisit if/when such a plugin is needed.
 - **Process lesson:** adversarial design/plan review vets *documents*; it did not catch that a load-bearing seam (`ServeIaCPlugin` serving a non-provider service) did not exist in the SDK. Future designs that assume an extension point on existing infrastructure should grep-verify that point exists before the plan locks. (No skill change made here — recorded as a lesson.)
+
+## Ownership amendment (application-scoped host registration)
+
+The typed SDK, live advertisement and Configure contract in ADRs 0035/0036,
+and the ResourceDriver-backed Kubernetes contract in ADR 0037, remain intact.
+The host registration is no longer process-global. An engine admits both typed
+backend maps to its own application's `module.PluginBackendRegistry` as one
+validated batch; a failure leaves the previous application registrations
+unchanged. Another application does not inherit these backends. A duplicate
+backend name in the same application is refused unless the engine caller
+explicitly selects the existing plugin override mode.
+
+Direct module users must create a `module.NewPluginBackendRegistry()`, call
+its typed `RegisterBatch(owner, stateClients, kubeClients, allowOverride)`, and
+`Bind(app)` it to their own modular application before module initialization.
+The legacy exported `RegisterIaCStateBackend` and
+`RegisterKubernetesBackendClient` signatures remain callable for source
+migration, but return an explicit scope-required error rather than permitting
+global registration. This intentionally changes historical unscoped and
+implicit duplicate behavior: call out the migration in the release notes and
+apply the appropriate compatibility/version policy. Core in-process backends
+and the gRPC proto contracts are unchanged.
+
+This amendment covers host backend selection and admission, not external
+plugin process sharing, arbitrary concurrent engine construction, or rollback
+of unrelated engine trigger/module lifecycle operations.

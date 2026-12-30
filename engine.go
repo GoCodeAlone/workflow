@@ -60,6 +60,7 @@ type StdEngine struct {
 	workflowHandlers []WorkflowHandler
 	enginePlugins    []plugin.EnginePlugin
 	pluginLoader     *plugin.PluginLoader
+	pluginBackends   *module.PluginBackendRegistry
 	moduleFactories  map[string]ModuleFactory
 	logger           modular.Logger
 	modules          []modular.Module
@@ -292,12 +293,17 @@ func (e *StdEngine) LoadPluginWithOverride(p plugin.EnginePlugin) error {
 func (e *StdEngine) loadPluginInternal(p plugin.EnginePlugin, allowOverride bool) error {
 	transportSnapshot := module.SnapshotDefaultTransport()
 	loader := e.PluginLoader()
-	var err error
-	if allowOverride {
-		err = loader.LoadPluginWithOverride(p)
-	} else {
-		err = loader.LoadPlugin(p)
-	}
+	var finishBackends func(bool)
+	defer func() {
+		if finishBackends != nil {
+			finishBackends(false)
+		}
+	}()
+	err := loader.LoadPluginWithPreCommit(p, allowOverride, func(owner string) error {
+		var err error
+		finishBackends, err = e.preparePluginBackends(p, owner, allowOverride)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("load plugin: %w", err)
 	}
@@ -359,36 +365,11 @@ func (e *StdEngine) loadPluginInternal(p plugin.EnginePlugin, allowOverride bool
 			setter.SetLogger(sl)
 		}
 	}
-	// Register any iac.state backends the plugin serves into module's
-	// package-level registry, so `iac.state` configs with
-	// `backend: <name>` dispatch to the plugin-served gRPC backend.
-	// Amendment A2 (decisions/0035).
-	if sb, ok := p.(plugin.IaCStateBackendProvider); ok {
-		clients, err := sb.IaCStateBackendClients()
-		if err != nil {
-			return fmt.Errorf("load plugin %q: iac.state backends: %w", p.EngineManifest().Name, err)
-		}
-		for name, client := range clients {
-			if err := module.RegisterIaCStateBackend(name, client); err != nil {
-				return fmt.Errorf("load plugin %q: %w", p.EngineManifest().Name, err)
-			}
-		}
-	}
-	// Register any platform.kubernetes backends the plugin serves into module's
-	// package-level registry, so `platform.kubernetes` configs with a
-	// plugin-provided `type:` (e.g. gke) dispatch to the plugin-served
-	// ResourceDriver-backed backend. Per ADR 0037 — folds into the existing
-	// ResourceDriver contract, no new proto surface.
-	if kb, ok := p.(plugin.KubernetesBackendProvider); ok {
-		clients, err := kb.KubernetesBackendClients()
-		if err != nil {
-			return fmt.Errorf("load plugin %q: kubernetes backends: %w", p.EngineManifest().Name, err)
-		}
-		for name, client := range clients {
-			if err := module.RegisterKubernetesBackendClient(name, client); err != nil {
-				return fmt.Errorf("load plugin %q: %w", p.EngineManifest().Name, err)
-			}
-		}
+	// Publish the prepared owning-application backends only after the
+	// remaining engine registration has succeeded. The deferred abort is
+	// harmless after commit and discards reservations on earlier errors.
+	if finishBackends != nil {
+		finishBackends(true)
 	}
 	e.enginePlugins = append(e.enginePlugins, p)
 	return nil

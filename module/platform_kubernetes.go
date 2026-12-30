@@ -102,12 +102,9 @@ func (m *PlatformKubernetes) Init(app modular.Application) error {
 		}
 		m.backend = backend
 	} else {
-		// Not an in-core cluster type — consult the plugin-backend registry.
-		// The engine populates kubernetesBackendClientRegistryInstance at
-		// plugin-load time; a resolved type (e.g. gke) is served over gRPC via
-		// the ResourceDriver contract, wrapped in grpcKubernetesBackend. Per
-		// ADR 0037.
-		client, ok := kubernetesBackendClientRegistryInstance.resolve(clusterType)
+		// Not an in-core cluster type: only this application's plugin-backed
+		// ResourceDriver is eligible (ADR 0037).
+		client, ok := pluginBackendsForApp(app).resolveKube(clusterType)
 		if !ok {
 			return fmt.Errorf("platform.kubernetes %q: cluster type %q is not built into workflow core "+
 				"(in-core types: 'kind', 'k3s', 'eks', 'aks'). If %q is a plugin-provided backend "+
