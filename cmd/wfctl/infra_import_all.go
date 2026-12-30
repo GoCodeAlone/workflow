@@ -10,6 +10,7 @@ import (
 
 	"github.com/GoCodeAlone/workflow/config"
 	"github.com/GoCodeAlone/workflow/dns/record"
+	"github.com/GoCodeAlone/workflow/iac/wfctlhelpers"
 	"github.com/GoCodeAlone/workflow/interfaces"
 )
 
@@ -106,10 +107,11 @@ func runInfraImportAll(args []string) error {
 		}()
 	}
 
-	store, err := resolveStateStore(cfgFile, envName)
+	store, err := wfctlhelpers.ResolveStateStore(cfgFile, envName, currentInfraPluginDir)
 	if err != nil {
 		return fmt.Errorf("resolve state store: %w", err)
 	}
+	defer func() { _ = store.Close() }()
 	// Note: unlike runInfraImport, dry-run does NOT require a writable
 	// state backend — the dry-run path probes via provider.Import without
 	// calling store.SaveResource. The noopStateStore is acceptable for
@@ -143,7 +145,7 @@ func runInfraImportAll(args []string) error {
 
 // runInfraImportAllWithDeps is the testable dispatch core. Split from
 // runInfraImportAll so unit tests can drive it with stubbed
-// IaCProvider + infraStateStore implementations without touching plugin
+// IaCProvider + importStateStore implementations without touching plugin
 // discovery, env resolution, or the filesystem.
 //
 // Contract:
@@ -159,7 +161,7 @@ func runInfraImportAll(args []string) error {
 //     call store.SaveResource. The import-state result is discarded; only
 //     the success/failure tier of the call matters. This validates auth +
 //     reachability without persisting state.
-func runInfraImportAllWithDeps(ctx context.Context, provider interfaces.IaCProvider, providerType string, store infraStateStore, resourceType string, dryRun bool) (int, error) {
+func runInfraImportAllWithDeps(ctx context.Context, provider interfaces.IaCProvider, providerType string, store importStateStore, resourceType string, dryRun bool) (int, error) {
 	enumerator, ok := provider.(interfaces.EnumeratorAll)
 	if !ok {
 		return 0, fmt.Errorf("provider %q does not implement EnumerateAll (interfaces.EnumeratorAll); cannot bulk-import %s", providerType, resourceType)
@@ -205,7 +207,7 @@ func runInfraImportAllWithDeps(ctx context.Context, provider interfaces.IaCProvi
 			failures = append(failures, fmt.Sprintf("%s: %v", zoneName, serr))
 			continue
 		}
-		if perr := store.SaveResource(ctx, synth); perr != nil {
+		if perr := saveImportedResource(ctx, store, synth); perr != nil {
 			failures = append(failures, fmt.Sprintf("%s: save: %v", zoneName, perr))
 			continue
 		}

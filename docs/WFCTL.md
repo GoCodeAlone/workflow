@@ -2076,6 +2076,7 @@ wfctl infra <action> [options] [config.yaml]
 | `drift` | Detect configuration drift between desired and actual state |
 | `destroy` | Tear down all managed infrastructure |
 | `import` | Import existing resources into IaC state |
+| `import-all` | Import resources enumerated by a provider for one resource type |
 | `bootstrap` | Generate secrets and initialise state backend before first apply |
 | `state` | Manage state storage (list/export/import) |
 | `outputs` | Print resource outputs from state (yaml/json/env formats) |
@@ -2098,6 +2099,18 @@ wfctl infra <action> [options] [config.yaml]
 | `--lock-timeout` | `0s` | Timeout for state lock acquisition |
 | `--force-rotate` | `` | (`bootstrap` only) Comma-separated list of secret names to regenerate, replacing existing values. Repeatable. Use to recover from known-bad secrets (empty value, leaked, dead key). Refuses `provider_credential` types. |
 | `--plugin-dir` | _(env `WFCTL_PLUGIN_DIR` or `data/plugins`)_ | Override the plugin directory for plugin-loading commands (plan, apply, status, drift, destroy, import, bootstrap, refresh-outputs, cleanup, align, audit-keys, prune, rotate-and-prune). Useful for isolated CI smoke tests. |
+
+#### `infra import` and `infra import-all`
+
+Before saving, both commands read the destination record. If that read fails
+or the record already has a resource lifecycle journal, the import leaves the
+record untouched and reports an error. This protects local cleanup progress
+even when the provider returns the same ID. Run imports separately from
+other state writers because the read and save are separate operations.
+
+`infra import-all` continues with other zones and returns an error if any
+zone failed. Its `--dry-run` probes the provider without checking or writing
+destination records.
 
 #### `infra derive`
 
