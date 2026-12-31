@@ -152,8 +152,17 @@ func TestHTTPCallStep_ErrorOnStatus_DefaultErrorsOnNon2xx(t *testing.T) {
 	}
 }
 
+// oauthFixtureClientID isolates every network fixture even if the OS reuses
+// a closed ephemeral token endpoint address before its process-wide cache
+// entry expires. Tests explicitly sharing credentials use the same ID.
+func oauthFixtureClientID(t *testing.T) string {
+	t.Helper()
+	return "fixture-client-" + t.TempDir()
+}
+
 // TestHTTPCallStep_OAuth2_FetchesToken verifies that a bearer token is obtained and sent.
 func TestHTTPCallStep_OAuth2_FetchesToken(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	var tokenRequests int32
 
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -165,8 +174,8 @@ func TestHTTPCallStep_OAuth2_FetchesToken(t *testing.T) {
 		if r.FormValue("grant_type") != "client_credentials" {
 			t.Errorf("expected grant_type=client_credentials, got %q", r.FormValue("grant_type"))
 		}
-		if r.FormValue("client_id") != "my-client" {
-			t.Errorf("expected client_id=my-client, got %q", r.FormValue("client_id"))
+		if r.FormValue("client_id") != clientID {
+			t.Errorf("expected fixture client_id, got %q", r.FormValue("client_id"))
 		}
 		if r.FormValue("client_secret") != "my-secret" {
 			t.Errorf("expected client_secret=my-secret, got %q", r.FormValue("client_secret"))
@@ -199,7 +208,7 @@ func TestHTTPCallStep_OAuth2_FetchesToken(t *testing.T) {
 		"auth": map[string]any{
 			"type":          "oauth2_client_credentials",
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "my-client",
+			"client_id":     clientID,
 			"client_secret": "my-secret",
 		},
 	}, nil)
@@ -225,6 +234,7 @@ func TestHTTPCallStep_OAuth2_FetchesToken(t *testing.T) {
 
 // TestHTTPCallStep_OAuth2_TokenCached verifies that a second call reuses the cached token.
 func TestHTTPCallStep_OAuth2_TokenCached(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	var tokenRequests int32
 
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -251,7 +261,7 @@ func TestHTTPCallStep_OAuth2_TokenCached(t *testing.T) {
 		"auth": map[string]any{
 			"type":          "oauth2_client_credentials",
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "cid",
+			"client_id":     clientID,
 			"client_secret": "csec",
 		},
 	}, nil)
@@ -278,6 +288,7 @@ func TestHTTPCallStep_OAuth2_TokenCached(t *testing.T) {
 
 // TestHTTPCallStep_OAuth2_Retry401 verifies that a 401 triggers token invalidation and retry.
 func TestHTTPCallStep_OAuth2_Retry401(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	var tokenRequests int32
 	var apiRequests int32
 
@@ -320,7 +331,7 @@ func TestHTTPCallStep_OAuth2_Retry401(t *testing.T) {
 		"auth": map[string]any{
 			"type":          "oauth2_client_credentials",
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "cid",
+			"client_id":     clientID,
 			"client_secret": "csec",
 		},
 	}, nil)
@@ -355,6 +366,7 @@ func TestHTTPCallStep_OAuth2_Retry401(t *testing.T) {
 
 // TestHTTPCallStep_OAuth2_Scopes verifies that scopes are sent in the token request.
 func TestHTTPCallStep_OAuth2_Scopes(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		scope := r.FormValue("scope")
@@ -382,7 +394,7 @@ func TestHTTPCallStep_OAuth2_Scopes(t *testing.T) {
 		"auth": map[string]any{
 			"type":          "oauth2_client_credentials",
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "cid",
+			"client_id":     clientID,
 			"client_secret": "csec",
 			"scopes":        []any{"read", "write"},
 		},
@@ -454,6 +466,7 @@ func TestHTTPCallStep_OAuth2_MissingFields(t *testing.T) {
 
 // TestHTTPCallStep_OAuth2_TokenExpiry verifies that an expired token is refreshed.
 func TestHTTPCallStep_OAuth2_TokenExpiry(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	var tokenRequests int32
 
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -480,7 +493,7 @@ func TestHTTPCallStep_OAuth2_TokenExpiry(t *testing.T) {
 		"auth": map[string]any{
 			"type":          "oauth2_client_credentials",
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "cid",
+			"client_id":     clientID,
 			"client_secret": "csec",
 		},
 	}, nil)
@@ -534,15 +547,15 @@ func TestHTTPCallStep_OAuth2_ConcurrentFetch(t *testing.T) {
 	}))
 	defer apiSrv.Close()
 
-	// Use a unique client_secret per test run to get a fresh global cache entry.
-	uniqueSecret := fmt.Sprintf("concurrent-secret-%d", time.Now().UnixNano())
+	// All concurrent steps share one invocation identity, distinct from other fixtures.
+	clientID := oauthFixtureClientID(t)
 
 	factory := NewHTTPCallStepFactory()
 	authCfg := map[string]any{
 		"type":          "oauth2_client_credentials",
 		"token_url":     tokenSrv.URL + "/token",
-		"client_id":     "concurrent-cid",
-		"client_secret": uniqueSecret,
+		"client_id":     clientID,
+		"client_secret": "concurrent-secret",
 	}
 
 	const concurrency = 5
@@ -747,6 +760,7 @@ func TestHTTPCallStep_BodyFrom_ContentTypeOverride(t *testing.T) {
 // TestHTTPCallStep_OAuth2Key_FetchesToken verifies that the top-level "oauth2" config key works
 // as an alternative to "auth" with type=oauth2_client_credentials.
 func TestHTTPCallStep_OAuth2Key_FetchesToken(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	var tokenRequests int32
 
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -782,7 +796,7 @@ func TestHTTPCallStep_OAuth2Key_FetchesToken(t *testing.T) {
 		"oauth2": map[string]any{
 			"grant_type":    "client_credentials",
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "sf-client",
+			"client_id":     clientID,
 			"client_secret": "sf-secret",
 			"scopes":        []any{"api"},
 		},
@@ -807,6 +821,7 @@ func TestHTTPCallStep_OAuth2Key_FetchesToken(t *testing.T) {
 
 // TestHTTPCallStep_OAuth2Key_DefaultGrantType verifies that grant_type defaults to client_credentials.
 func TestHTTPCallStep_OAuth2Key_DefaultGrantType(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		if r.FormValue("grant_type") != "client_credentials" {
@@ -829,7 +844,7 @@ func TestHTTPCallStep_OAuth2Key_DefaultGrantType(t *testing.T) {
 		"url": apiSrv.URL,
 		"oauth2": map[string]any{
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "cid",
+			"client_id":     clientID,
 			"client_secret": "csec",
 		},
 	}, nil)
@@ -917,6 +932,7 @@ func TestHTTPCallStep_OAuth2Key_MissingFields(t *testing.T) {
 // TestHTTPCallStep_OAuth2_InstanceURL verifies that instance_url from the token response is
 // parsed, injected into the pipeline context for URL template resolution, and included in step output.
 func TestHTTPCallStep_OAuth2_InstanceURL(t *testing.T) {
+	clientID := oauthFixtureClientID(t)
 	var tokenRequests int32
 
 	// apiSrv is started first so its URL can be returned as instance_url from the token server.
@@ -948,7 +964,7 @@ func TestHTTPCallStep_OAuth2_InstanceURL(t *testing.T) {
 		"method": "GET",
 		"oauth2": map[string]any{
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "sf-cid",
+			"client_id":     clientID,
 			"client_secret": "sf-csec",
 		},
 	}, nil)
@@ -1003,7 +1019,7 @@ func TestHTTPCallStep_OAuth2_InstanceURL_Cached(t *testing.T) {
 		t.Run(fixture, func(t *testing.T) {
 			// Keep fixture identity unique for every invocation of this test,
 			// including repeated runs that use the same synthetic endpoint.
-			clientID := "fixture-client-" + t.TempDir()
+			clientID := oauthFixtureClientID(t)
 			var tokenRequests atomic.Int32
 			client := &http.Client{Transport: oauthInstanceURLTestTransport(func(req *http.Request) (*http.Response, error) {
 				var body string
@@ -1089,17 +1105,26 @@ func TestHTTPCallStep_OAuth2_InstanceURL_Cached(t *testing.T) {
 // TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL verifies that on a 401, the retry uses
 // an updated instance_url if the refreshed token response returns a new one.
 func TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL(t *testing.T) {
-	var tokenRequests int32
+	clientID := oauthFixtureClientID(t)
+	var tokenRequests, firstAPIRequests, secondAPIRequests int32
 
 	// Two API servers represent two possible instance URLs.
 	// First call → server1 returns 401; second call (retry) → server2 returns 200.
 	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&secondAPIRequests, 1)
+		if r.Method != http.MethodGet || r.URL.Path != "/api/resource" || r.Header.Get("Authorization") != "Bearer token-v2" {
+			t.Error("retry did not use the refreshed token and instance URL")
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	}))
 	defer server2.Close()
 
 	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&firstAPIRequests, 1)
+		if r.Method != http.MethodGet || r.URL.Path != "/api/resource" || r.Header.Get("Authorization") != "Bearer token-v1" {
+			t.Error("first request did not use the initial token and instance URL")
+		}
 		// Always return 401; the real API is on server2 after token refresh.
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`unauthorized`))
@@ -1107,6 +1132,9 @@ func TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL(t *testing.T) {
 	defer server1.Close()
 
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.ParseForm() != nil || r.FormValue("client_id") != clientID || r.FormValue("client_secret") != "csec" {
+			t.Error("token request did not use the exact fixture credentials")
+		}
 		n := atomic.AddInt32(&tokenRequests, 1)
 		instanceURL := server1.URL // first token → server1
 		if n > 1 {
@@ -1127,7 +1155,7 @@ func TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL(t *testing.T) {
 		"method": "GET",
 		"oauth2": map[string]any{
 			"token_url":     tokenSrv.URL + "/token",
-			"client_id":     "cid",
+			"client_id":     clientID,
 			"client_secret": "csec",
 		},
 	}, nil)
@@ -1146,6 +1174,12 @@ func TestHTTPCallStep_OAuth2_Retry401_RefreshesInstanceURL(t *testing.T) {
 	}
 	if atomic.LoadInt32(&tokenRequests) != 2 {
 		t.Errorf("expected 2 token requests (initial + refresh), got %d", atomic.LoadInt32(&tokenRequests))
+	}
+	if atomic.LoadInt32(&firstAPIRequests) != 1 || atomic.LoadInt32(&secondAPIRequests) != 1 {
+		t.Error("expected exactly one request to each instance")
+	}
+	if result.Output["instance_url"] != server2.URL {
+		t.Errorf("expected refreshed instance_url in output, got %v", result.Output["instance_url"])
 	}
 	// After the retry, pc.Current["instance_url"] should reflect the refreshed server2 URL.
 	if pc.Current["instance_url"] != server2.URL {
