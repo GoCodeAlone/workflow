@@ -1,4 +1,4 @@
-package cigen
+package plan
 
 import (
 	"strings"
@@ -8,8 +8,8 @@ import (
 )
 
 func TestAnalyze_PerPhaseScoping_PrereqExcludesDeploySecret(t *testing.T) {
-	plan, err := Analyze([]string{"testdata/multisite/deploy.yaml"}, Options{
-		PhaseConfig: "testdata/multisite/deploy.prereq.yaml",
+	plan, err := Analyze([]string{"../testdata/multisite/deploy.yaml"}, Options{
+		PhaseConfig: "../testdata/multisite/deploy.prereq.yaml",
 	})
 	if err != nil {
 		t.Fatalf("Analyze: %v", err)
@@ -34,7 +34,7 @@ func TestAnalyze_PerPhaseScoping_PrereqExcludesDeploySecret(t *testing.T) {
 }
 
 func TestAnalyze_SinglePhase_NotScoped(t *testing.T) {
-	plan, err := Analyze([]string{"testdata/multisite/deploy.yaml"}, Options{})
+	plan, err := Analyze([]string{"../testdata/multisite/deploy.yaml"}, Options{})
 	if err != nil {
 		t.Fatalf("Analyze: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestAnalyze_SinglePhase_NotScoped(t *testing.T) {
 }
 
 func TestAnalyze_PhaseConfigAliasOnly_FallsBackToUnion(t *testing.T) {
-	plan, err := Analyze([]string{"testdata/multisite/deploy.yaml"}, Options{
+	plan, err := Analyze([]string{"../testdata/multisite/deploy.yaml"}, Options{
 		PhaseConfig:      "/nonexistent/deploy.prereq.yaml",
 		PhaseConfigAlias: "deploy.prereq.yaml",
 	})
@@ -63,7 +63,7 @@ func TestAnalyze_PhaseConfigAliasOnly_FallsBackToUnion(t *testing.T) {
 }
 
 func TestDeriveMigrations_SingleEnvDerived(t *testing.T) {
-	cfg, err := config.LoadFromFile("testdata/migrations-one-env.yaml")
+	cfg, err := config.LoadFromFile("../testdata/migrations-one-env.yaml")
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestDeriveMigrations_SingleEnvDerived(t *testing.T) {
 }
 
 func TestDeriveMigrations_TwoEnvsAmbiguous(t *testing.T) {
-	cfg, err := config.LoadFromFile("testdata/migrations-two-envs.yaml")
+	cfg, err := config.LoadFromFile("../testdata/migrations-two-envs.yaml")
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}

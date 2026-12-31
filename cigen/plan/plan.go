@@ -1,6 +1,8 @@
-// Package cigen provides an analyze → CIPlan → render pipeline for generating
-// CI/CD configuration files from workflow YAML configs.
-package cigen
+// Package plan provides an analyze → CIPlan → render pipeline for generating
+// CI/CD configuration files from workflow YAML configs. It does not validate
+// rendered artifacts against platform-specific lint rules; writers must use
+// the cigen compatibility package's ValidateRenderedFiles before writing.
+package plan
 
 import "encoding/json"
 

@@ -1,4 +1,4 @@
-package cigen
+package plan
 
 import (
 	"encoding/json"
