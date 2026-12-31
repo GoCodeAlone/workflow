@@ -42,6 +42,71 @@ type RegistryProvider interface {
 	Prune(ctx Context, cfg ProviderConfig) error
 }
 
+// GuardedPushRequest is an opt-in, exact locally owned Docker push. ImageID
+// is the daemon's inspected identity (not necessarily the image config hash).
+// A caller must independently verify the published manifest/qualified config.
+type GuardedPushRequest struct {
+	ConfigDir string
+	ImageRef  string
+	DaemonID  string
+	ImageID   string
+}
+
+type GuardedPushReceipt struct {
+	Version        string `json:"version"`
+	Provider       string `json:"provider"`
+	ImageRef       string `json:"image_ref"`
+	ManifestDigest string `json:"manifest_digest"`
+	DaemonID       string `json:"daemon_id"`
+	ImageID        string `json:"image_id"`
+}
+
+type GuardedPushFailure struct {
+	Version   string `json:"version"`
+	Stage     string `json:"stage"`
+	Category  string `json:"category"`
+	Attempted bool   `json:"attempted"`
+}
+
+func (e GuardedPushFailure) Error() string {
+	return "guarded registry push refused: " + e.Stage + ":" + e.Category
+}
+
+func (e GuardedPushFailure) Valid() bool {
+	if e.Version != "workflow.registry-guarded-push-refusal.v1" {
+		return false
+	}
+	switch e.Stage {
+	case "invocation":
+		return !e.Attempted && (e.Category == "invalid_arguments" || e.Category == "unregistered_provider" || e.Category == "invalid_job" || e.Category == "config_unavailable")
+	case "config":
+		return !e.Attempted && e.Category == "unproved"
+	case "daemon", "local_image":
+		return !e.Attempted && (e.Category == "unavailable" || e.Category == "identity_mismatch")
+	case "push":
+		if !e.Attempted {
+			return false
+		}
+		switch e.Category {
+		case "deadline", "output_limit", "daemon_transport", "authorization", "transport", "local_image", "rate_limit", "child_failed":
+			return true
+		}
+	case "receipt":
+		return e.Attempted && (e.Category == "invalid" || e.Category == "config_changed")
+	}
+	return false
+}
+
+func NewGuardedPushFailure(stage, category string, attempted bool) GuardedPushFailure {
+	return GuardedPushFailure{Version: "workflow.registry-guarded-push-refusal.v1", Stage: stage, Category: category, Attempted: attempted}
+}
+
+// GuardedPushProvider is optional. It must never fall back to ordinary Push
+// on a refusal or ambiguous result, and must attempt at most one push.
+type GuardedPushProvider interface {
+	PushGuarded(Context, ProviderConfig, GuardedPushRequest) (GuardedPushReceipt, error)
+}
+
 var (
 	mu        sync.RWMutex
 	providers = map[string]RegistryProvider{}

@@ -3736,9 +3736,61 @@ wfctl git push -config-only
 
 ---
 
+### `registry push` (container images)
+
+Push container images through the registered container registry provider. The
+ordinary command and its existing configuration remain unchanged.
+
+For an already authenticated and locally qualified image, the optional guarded
+mode requires an exact configured container repository, one named registered
+provider, an explicitly tagged image, the private Docker configuration directory,
+and the previously observed daemon and image identities:
+
+```bash
+wfctl registry push --config ci.yaml --registry NAME --image FULL_TAG \
+  --guarded-config-dir /absolute/owned/docker-config \
+  --expected-daemon-id DAEMON_ID --expected-image-id sha256:IMAGE_ID
+```
+
+All six flags must be supplied exactly once. Guarded mode does not support dry
+run, automatic ref selection, unregistered-provider fallback, or multiple push
+jobs. The registered DigitalOcean container registry provider currently
+supports this mode on Linux/macOS; other platforms/providers require a
+qualified private-configuration ownership contract before use.
+
+The caller must use the same explicit Docker configuration and validated
+connection environment to prepare the local image. The guarded provider
+rechecks the actual daemon ID and image ID via local Docker reads before one
+push. The image ID is the daemon's inspected identity, not necessarily the
+image configuration hash. The caller separately verifies any qualified image
+configuration and the exact published remote manifest.
+
+The dedicated private Docker configuration must have been issued by the
+owning credential integration. Guarded push neither logs in nor merges global
+credentials. It validates stable one-host authentication bytes and private
+file ownership, without logging credentials. Only standard Docker connection
+selectors (`DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`,
+`DOCKER_CERT_PATH`) and required process paths are passed. `PATH` must be
+nonempty and `HOME` absolute; values are bounded and contradictory host/context
+selectors are refused. Arbitrary ambient variables and `DOCKER_CONFIG` do not
+override the explicit configuration.
+
+A successful command emits only a `workflow.registry-guarded-push.v1` JSON
+receipt containing the exact provider, image reference, manifest digest,
+daemon ID and inspected image ID. A refused invocation returns nonzero and a
+closed `workflow.registry-guarded-push-refusal.v1` envelope containing
+`stage`, `category` and `attempted`, with no raw subprocess output. After
+the one push is attempted, a timeout, nonzero exit, invalid receipt or lost
+response is an **unknown effect**; never automatically retry or infer that the
+tag is absent. The caller independently re-observes the exact remote target
+and verifies its digest before any consequential follow-up.
+
+---
+
 ### `plugin-registry`
 
-Plugin catalog registry management. `wfctl registry` remains a compatibility alias for this plugin catalog surface until the container registry dispatcher replaces it.
+Plugin catalog registry management. Use `plugin-registry` for catalog operations;
+container image pushes use the separate registered `registry push` command.
 
 #### `plugin-registry list`
 
