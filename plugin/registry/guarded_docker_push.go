@@ -273,6 +273,7 @@ func guardedDockerRunner(binary string) guardedDockerRun {
 		work, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		capture := &guardedDockerCapture{cancel: cancel}
+		// #nosec G204 -- binary is the absolute exec.LookPath("docker") result; args are the owning guard's fixed subcommands and validated exact image/config values, never shell input.
 		cmd := exec.CommandContext(work, binary, args...)
 		cmd.Env = env
 		cmd.WaitDelay = 5 * time.Second

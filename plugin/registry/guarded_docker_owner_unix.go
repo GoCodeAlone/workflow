@@ -13,7 +13,7 @@ const guardedDockerPrivateSupported = true
 
 func guardedDockerOwner(info os.FileInfo, singleLink bool) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && st != nil && st.Uid == uint32(os.Geteuid()) && (!singleLink || st.Nlink == 1)
+	return ok && st != nil && int64(st.Uid) == int64(os.Geteuid()) && (!singleLink || st.Nlink == 1)
 }
 
 // Nonblocking no-follow open is necessary even after Lstat: a replaced FIFO

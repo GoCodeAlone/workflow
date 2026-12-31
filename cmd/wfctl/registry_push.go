@@ -197,11 +197,13 @@ func guardedRegistryPushRequested(args []string) bool {
 
 func guardedRegistryPushFlagsExact(args []string) bool {
 	seen := map[string]bool{}
-	for i := 0; i < len(args); i++ {
-		if !strings.HasPrefix(args[i], "-") {
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+		if !strings.HasPrefix(arg, "-") {
 			return false
 		}
-		name, value, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(args[i], "-"), "-"), "=")
+		name, value, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
 		switch name {
 		case "config", "registry", "image", "guarded-config-dir", "expected-daemon-id", "expected-image-id":
 		default:
@@ -212,11 +214,11 @@ func guardedRegistryPushFlagsExact(args []string) bool {
 		}
 		seen[name] = true
 		if !inline {
-			i++
-			if i == len(args) {
+			if len(args) == 0 {
 				return false
 			}
-			value = args[i]
+			value = args[0]
+			args = args[1:]
 		}
 		if value == "" {
 			return false
