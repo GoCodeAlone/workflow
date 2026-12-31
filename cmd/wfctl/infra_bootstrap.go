@@ -748,12 +748,12 @@ var bootstrapSecrets = func(ctx context.Context, provider secrets.Provider, cfg 
 						return
 					}
 					if credRevoker == nil {
-						fmt.Fprintf(os.Stderr, "warn: provider_credential %q minted access_key=%s but no revoker available; the upstream credential is now ORPHANED and unrecoverable. Run `wfctl secrets list-orphans --source %s --name %s` to clean up. Original error: %v\n",
-							gen.Key, newAccessKey, gen.Source, gen.Key, reason)
+						fmt.Fprintf(os.Stderr, "warn: provider_credential %q minted access_key=%s but no revoker available; the upstream credential is now ORPHANED and unrecoverable. Source: %q. Use `wfctl secrets list-orphans` with the configured `--provider`, exact resource `--type` and upstream `--name`. Confirm the just-minted listed ID above is unused before adding `--delete --id` for that exact ID. Original error: %v\n",
+							gen.Key, newAccessKey, gen.Source, reason)
 						return
 					}
 					if revokeErr := credRevoker.RevokeProviderCredential(ctx, gen.Source, newAccessKey); revokeErr != nil {
-						fmt.Fprintf(os.Stderr, "warn: rollback-revoke just-minted credential %q (access_key=%s) failed: %v — manual cleanup required via `wfctl secrets list-orphans --source %s`\n",
+						fmt.Fprintf(os.Stderr, "warn: rollback-revoke just-minted credential %q (access_key=%s) failed: %v — manual cleanup required (source=%q). Use `wfctl secrets list-orphans` with the configured `--provider`, exact resource `--type` and upstream `--name`. Confirm the just-minted listed ID above is unused before adding `--delete --id` for that exact ID.\n",
 							gen.Key, newAccessKey, revokeErr, gen.Source)
 						return
 					}
