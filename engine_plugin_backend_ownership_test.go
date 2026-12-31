@@ -293,10 +293,10 @@ func TestEnginePluginBackendApplicationOwnership(t *testing.T) {
 		_, state, kube := newBackendScopePlugin("legacy-unscoped", backend)
 		// Preserve exported signatures for source migration, but unscoped
 		// calls must fail explicitly rather than imply successful authority.
-		if err := module.RegisterIaCStateBackend(backend, state); err == nil {
+		if err := module.RegisterIaCStateBackend(backend, state); err == nil { //nolint:staticcheck // Exercise deprecated migration API to verify unscoped registration is refused.
 			t.Error("unscoped legacy state registration accepted")
 		}
-		if err := module.RegisterKubernetesBackendClient(backend, kube); err == nil {
+		if err := module.RegisterKubernetesBackendClient(backend, kube); err == nil { //nolint:staticcheck // Exercise deprecated migration API to verify unscoped registration is refused.
 			t.Error("unscoped legacy cluster registration accepted")
 		}
 		checkBackendScopeAbsent(t, newIsolatedEngine(t), backend)
