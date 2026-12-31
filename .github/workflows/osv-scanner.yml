@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+env:
+  OSV_IMAGE: ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
+
 defaults:
   run:
     shell: bash
@@ -36,26 +39,46 @@ jobs:
         persist-credentials: false
 
     - name: Scan dependency manifests
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
-      continue-on-error: true
-      with:
-        args: >-
-          scan
-          source
-          --format=json
-          --output-file=results.json
-          -r
-          --allow-no-lockfiles
-          ./
+      run: |
+        rc=0
+        docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace "$OSV_IMAGE" scan source --format=json --output-file=results.json -r --allow-no-lockfiles ./ || rc=$?
+        printf '%s\n' "$rc" > results.exit
+        if [[ "$rc" != 0 && "$rc" != 1 ]]; then exit "$rc"; fi
 
-    - name: Build SARIF report
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
+    - name: Build unmodified SARIF report (display only)
+      run: |
+        rc=0
+        log="$(mktemp "$RUNNER_TEMP/osv-reporter.XXXXXX")"
+        docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace --entrypoint /root/osv-reporter "$OSV_IMAGE" --output-files=sarif:results.sarif --new=results.json --fail-on-vuln=false > "$log" 2>&1 || rc=$?
+        cat "$log"
+        if grep -Fq -e 'failed to open old results' -e 'failed to open new results' "$log"; then exit 1; fi
+        exit "$rc"
+
+    - name: Set up Go for exact adjudication
+      uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
       with:
-        entrypoint: /root/osv-reporter
-        args: >-
-          --output-files=sarif:results.sarif
-          --new=results.json
-          --fail-on-vuln=true
+        go-version: '1.27.2'
+        cache: false
+
+    - name: Adjudicate exact temporary false positive
+      env:
+        GO111MODULE: 'off'
+        GOTOOLCHAIN: local
+        GOPROXY: 'off'
+        GOSUMDB: 'off'
+        GOWORK: 'off'
+      run: |
+        go test ./scripts/osv-exact-adjudication -count=1
+        go run ./scripts/osv-exact-adjudication --raw results.json --status results.exit --gate gate-results.json --report osv-adjudication.json --ref "$GITHUB_SHA"
+
+    - name: Gate all non-excluded findings
+      run: |
+        rc=0
+        log="$(mktemp "$RUNNER_TEMP/osv-reporter.XXXXXX")"
+        docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace --entrypoint /root/osv-reporter "$OSV_IMAGE" --output-files=sarif:gate-results.sarif --new=gate-results.json --fail-on-vuln=true > "$log" 2>&1 || rc=$?
+        cat "$log"
+        if grep -Fq -e 'failed to open old results' -e 'failed to open new results' "$log"; then exit 1; fi
+        exit "$rc"
 
     - name: Upload SARIF artifact
       if: ${{ !cancelled() }}
@@ -63,6 +86,19 @@ jobs:
       with:
         name: OSV Scanner SARIF file
         path: results.sarif
+        retention-days: 5
+
+    - name: Upload raw JSON and adjudication receipt
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: OSV raw JSON and adjudication receipt
+        path: |
+          results.json
+          results.exit
+          gate-results.json
+          gate-results.sarif
+          osv-adjudication.json
         retention-days: 5
 
     - name: Upload to code scanning
@@ -108,43 +144,58 @@ jobs:
         git checkout --detach "$BASE_SHA"
 
     - name: Scan existing dependency manifests
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
-      continue-on-error: true
-      with:
-        args: >-
-          scan
-          source
-          --format=json
-          --output-file=old-results.json
-          -r
-          --allow-no-lockfiles
-          ./
+      run: |
+        rc=0
+        docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace "$OSV_IMAGE" scan source --format=json --output-file=old-results.json -r --allow-no-lockfiles ./ || rc=$?
+        printf '%s\n' "$rc" > old-results.exit
+        if [[ "$rc" != 0 && "$rc" != 1 ]]; then exit "$rc"; fi
 
     - name: Restore candidate commit
       run: git checkout --force "$GITHUB_SHA"
 
     - name: Scan candidate dependency manifests
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
-      continue-on-error: true
-      with:
-        args: >-
-          scan
-          source
-          --format=json
-          --output-file=new-results.json
-          -r
-          --allow-no-lockfiles
-          ./
+      run: |
+        rc=0
+        docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace "$OSV_IMAGE" scan source --format=json --output-file=new-results.json -r --allow-no-lockfiles ./ || rc=$?
+        printf '%s\n' "$rc" > new-results.exit
+        if [[ "$rc" != 0 && "$rc" != 1 ]]; then exit "$rc"; fi
 
-    - name: Build differential SARIF report
-      uses: docker://ghcr.io/google/osv-scanner-action@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243 # v2.7.1
+    - name: Build unmodified differential SARIF report (display only)
+      run: |
+        rc=0
+        log="$(mktemp "$RUNNER_TEMP/osv-reporter.XXXXXX")"
+        docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace --entrypoint /root/osv-reporter "$OSV_IMAGE" --output-files=sarif:results.sarif,gh-annotations:#stderr --old=old-results.json --new=new-results.json --fail-on-vuln=false > "$log" 2>&1 || rc=$?
+        cat "$log"
+        if grep -Fq -e 'failed to open old results' -e 'failed to open new results' "$log"; then exit 1; fi
+        exit "$rc"
+
+    - name: Set up Go for exact adjudication
+      uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
       with:
-        entrypoint: /root/osv-reporter
-        args: >-
-          --output-files=sarif:results.sarif,gh-annotations:#stderr
-          --old=old-results.json
-          --new=new-results.json
-          --fail-on-vuln=true
+        go-version: '1.27.2'
+        cache: false
+
+    - name: Adjudicate exact temporary false positive
+      env:
+        GO111MODULE: 'off'
+        GOTOOLCHAIN: local
+        GOPROXY: 'off'
+        GOSUMDB: 'off'
+        GOWORK: 'off'
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      run: |
+        go test ./scripts/osv-exact-adjudication -count=1
+        go run ./scripts/osv-exact-adjudication --raw old-results.json --status old-results.exit --gate old-gate.json --report old-adjudication.json --ref "$BASE_SHA"
+        go run ./scripts/osv-exact-adjudication --raw new-results.json --status new-results.exit --gate new-gate.json --report new-adjudication.json --ref "$GITHUB_SHA"
+
+    - name: Gate all non-excluded differential findings
+      run: |
+        rc=0
+        log="$(mktemp "$RUNNER_TEMP/osv-reporter.XXXXXX")"
+        docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace --entrypoint /root/osv-reporter "$OSV_IMAGE" --output-files=sarif:gate-results.sarif --old=old-gate.json --new=new-gate.json --fail-on-vuln=true > "$log" 2>&1 || rc=$?
+        cat "$log"
+        if grep -Fq -e 'failed to open old results' -e 'failed to open new results' "$log"; then exit 1; fi
+        exit "$rc"
 
     - name: Upload SARIF artifact
       if: ${{ !cancelled() }}
@@ -168,6 +219,21 @@ jobs:
       with:
         name: OSV Scanner new JSON results
         path: new-results.json
+        retention-days: 5
+
+    - name: Upload differential adjudication receipts
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: OSV differential adjudication receipts
+        path: |
+          old-results.exit
+          new-results.exit
+          old-gate.json
+          new-gate.json
+          old-adjudication.json
+          new-adjudication.json
+          gate-results.sarif
         retention-days: 5
 
     - name: Upload to code scanning
