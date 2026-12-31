@@ -12,18 +12,6 @@
     "presence": "present"
   },
   {
-    "path": ".github/workflows/osv-scanner.yml",
-    "contextSHA256": "8c7670a43ee04394873dc65d86c43851223cb0f10d03078e70e98573bee02c21",
-    "state": "active",
-    "presence": "present"
-  },
-  {
-    "path": ".github/workflows/osv-scanner.yml",
-    "contextSHA256": "2772c4dadb9c6746c44dc131ae661366ce771e9296e43f2ddb3f94fcdbe710af",
-    "state": "staged",
-    "presence": "present"
-  },
-  {
     "path": ".github/workflows/conformance-smoke.yml",
     "state": "active",
     "presence": "absent"
@@ -127,5 +115,11 @@
     "path": ".github/workflows/copilot-setup-steps.yml",
     "state": "active",
     "presence": "absent"
+  },
+  {
+    "path": ".github/workflows/osv-scanner.yml",
+    "contextSHA256": "2772c4dadb9c6746c44dc131ae661366ce771e9296e43f2ddb3f94fcdbe710af",
+    "state": "active",
+    "presence": "present"
   }
 ]
