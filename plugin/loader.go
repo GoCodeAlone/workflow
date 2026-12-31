@@ -151,7 +151,7 @@ func (l *PluginLoader) ValidateTier(manifest *PluginManifest) error {
 // schemas, and wiring hooks. Returns an error if any factory type conflicts with
 // an existing registration.
 func (l *PluginLoader) LoadPlugin(p EnginePlugin) error {
-	return l.loadPlugin(p, false)
+	return l.loadPlugin(p, false, nil)
 }
 
 // LoadPluginWithOverride is like LoadPlugin but allows the plugin to override
@@ -161,10 +161,18 @@ func (l *PluginLoader) LoadPlugin(p EnginePlugin) error {
 // This is intended for external plugins that intentionally replace built-in
 // defaults (e.g., replacing a mock authz step with a production implementation).
 func (l *PluginLoader) LoadPluginWithOverride(p EnginePlugin) error {
-	return l.loadPlugin(p, true)
+	return l.loadPlugin(p, true, nil)
 }
 
-func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
+// LoadPluginWithPreCommit allows the owning engine to validate its own
+// contributions after the loader's admission checks but before publishing any
+// registration. The callback receives the validated plugin name; the engine
+// is responsible for discarding any prepared state on subsequent failure.
+func (l *PluginLoader) LoadPluginWithPreCommit(p EnginePlugin, allowOverride bool, preCommit func(string) error) error {
+	return l.loadPlugin(p, allowOverride, preCommit)
+}
+
+func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool, preCommit func(string) error) error {
 	manifest := p.EngineManifest()
 	if err := manifest.Validate(); err != nil {
 		return fmt.Errorf("plugin %q: %w", manifest.Name, err)
@@ -177,6 +185,7 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 	if err := l.ValidateTier(manifest); err != nil {
 		return err
 	}
+	pluginName := manifest.Name
 
 	// Capture each plugin contribution once, before changing loader state.
 	// Copy factory maps so subsequent plugin getters cannot change validated
@@ -242,7 +251,15 @@ func (l *PluginLoader) loadPlugin(p EnginePlugin, allowOverride bool) error {
 		}
 	}
 
-	// All ordinary fallible validation is complete before publishing any
+	// The owning engine can validate additional typed contributions here,
+	// after loader admission and without changing the generic loader contract.
+	if preCommit != nil {
+		if err := preCommit(pluginName); err != nil {
+			return err
+		}
+	}
+
+	// All loader-side ordinary validation is complete before publishing any
 	// contributions. Capability readers retain the same registry instance.
 	if err := l.capabilityReg.RegisterBatch(contracts, providers); err != nil {
 		return fmt.Errorf("plugin %q: %w", manifest.Name, err)

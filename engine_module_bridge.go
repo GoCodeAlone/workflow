@@ -26,11 +26,14 @@ package workflow
 
 import (
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/GoCodeAlone/modular"
 	"github.com/GoCodeAlone/workflow/interfaces"
 	"github.com/GoCodeAlone/workflow/module"
+	"github.com/GoCodeAlone/workflow/plugin"
+	pb "github.com/GoCodeAlone/workflow/plugin/external/proto"
 )
 
 // newTriggerRegistrar creates the default concrete trigger registry.
@@ -99,4 +102,48 @@ func (e *StdEngine) registerPluginTrigger(triggerType string, factory func() any
 	e.triggerTypeMap[triggerType] = trigger.Name()
 	e.RegisterTrigger(trigger)
 	return nil
+}
+
+// preparePluginBackends stages the two optional typed plugin contracts
+// (ADRs 0035/0036/0037) together, inside the loader's admitted precommit phase.
+// A later getter cannot mutate an earlier returned registration map.
+func (e *StdEngine) preparePluginBackends(p plugin.EnginePlugin, owner string, allowOverride bool) (func(bool), error) {
+	var state map[string]pb.IaCStateBackendClient
+	var kube map[string]pb.ResourceDriverClient
+	if provider, ok := p.(plugin.IaCStateBackendProvider); ok {
+		clients, err := provider.IaCStateBackendClients()
+		if err != nil {
+			return nil, fmt.Errorf("plugin %q: iac.state backends: %w", owner, err)
+		}
+		state = maps.Clone(clients)
+	}
+	if provider, ok := p.(plugin.KubernetesBackendProvider); ok {
+		clients, err := provider.KubernetesBackendClients()
+		if err != nil {
+			return nil, fmt.Errorf("plugin %q: kubernetes backends: %w", owner, err)
+		}
+		kube = maps.Clone(clients)
+	}
+	if len(state) == 0 && len(kube) == 0 {
+		return nil, nil
+	}
+
+	registry := e.pluginBackends
+	if registry == nil {
+		registry = module.NewPluginBackendRegistry()
+	} else if err := registry.Bind(e.app); err != nil {
+		return nil, fmt.Errorf("plugin %q: %w", owner, err)
+	}
+	finish, err := registry.PrepareBatch(owner, state, kube, allowOverride)
+	if err != nil {
+		return nil, fmt.Errorf("plugin %q: %w", owner, err)
+	}
+	if e.pluginBackends == nil {
+		if err := registry.Bind(e.app); err != nil {
+			finish(false)
+			return nil, fmt.Errorf("plugin %q: %w", owner, err)
+		}
+		e.pluginBackends = registry
+	}
+	return finish, nil
 }

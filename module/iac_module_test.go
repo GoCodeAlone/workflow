@@ -56,18 +56,11 @@ func (*configureStateBackendClient) ListBackendNames(context.Context, *pb.ListBa
 func TestIaCModuleConfigureWiring(t *testing.T) {
 	const backend = "azure_blob_configure_wiring_test"
 	fake := &configureStateBackendClient{}
-	if err := iacStateBackendRegistryInstance.register(backend, fake); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	defer func() {
-		iacStateBackendRegistryInstance.mu.Lock()
-		delete(iacStateBackendRegistryInstance.clients, backend)
-		iacStateBackendRegistryInstance.mu.Unlock()
-	}()
+	app := scopedBackendTestApp(t, map[string]pb.IaCStateBackendClient{backend: fake}, nil)
 
 	cfg := map[string]any{"backend": backend, "container": "tfstate", "account": "wf"}
 	m := NewIaCModule("iac-plugin", cfg)
-	if err := m.Init(NewMockApplication()); err != nil {
+	if err := m.Init(app); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -95,17 +88,10 @@ func TestIaCModuleConfigureError(t *testing.T) {
 	const backend = "azure_blob_configure_error_test"
 	sentinel := errors.New("plugin rejected config")
 	fake := &configureStateBackendClient{configureErr: sentinel}
-	if err := iacStateBackendRegistryInstance.register(backend, fake); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	defer func() {
-		iacStateBackendRegistryInstance.mu.Lock()
-		delete(iacStateBackendRegistryInstance.clients, backend)
-		iacStateBackendRegistryInstance.mu.Unlock()
-	}()
+	app := scopedBackendTestApp(t, map[string]pb.IaCStateBackendClient{backend: fake}, nil)
 
 	m := NewIaCModule("iac-plugin", map[string]any{"backend": backend})
-	err := m.Init(NewMockApplication())
+	err := m.Init(app)
 	if err == nil {
 		t.Fatal("Init must fail when the backend's Configure RPC errors")
 	}
@@ -127,17 +113,10 @@ func TestIaCModuleConfigureUnimplemented(t *testing.T) {
 	const backend = "azure_blob_configure_unimplemented_test"
 	unimpl := status.Error(codes.Unimplemented, "method Configure not implemented")
 	fake := &configureStateBackendClient{configureErr: unimpl}
-	if err := iacStateBackendRegistryInstance.register(backend, fake); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	defer func() {
-		iacStateBackendRegistryInstance.mu.Lock()
-		delete(iacStateBackendRegistryInstance.clients, backend)
-		iacStateBackendRegistryInstance.mu.Unlock()
-	}()
+	app := scopedBackendTestApp(t, map[string]pb.IaCStateBackendClient{backend: fake}, nil)
 
 	m := NewIaCModule("iac-plugin", map[string]any{"backend": backend})
-	err := m.Init(NewMockApplication())
+	err := m.Init(app)
 	if err == nil {
 		t.Fatal("Init must fail when the backend's Configure RPC is Unimplemented")
 	}

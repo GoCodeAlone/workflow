@@ -24,6 +24,7 @@ const (
 	registryFile                    = "module/platform_kubernetes.go"
 	coreFile                        = "module/platform_kubernetes_core.go"
 	pluginRegistryFile              = "module/platform_kubernetes_plugin_registry.go"
+	ownedBackendScopeFile           = "module/plugin_backend_scope.go"
 	gkeFile                         = "module/platform_kubernetes_gke.go"
 	registerIdentifier              = "RegisterKubernetesBackend"
 	registryIdentifier              = "kubernetesBackendRegistry"
@@ -236,7 +237,10 @@ func candidateGoFiles(root string) ([]parsedGoFile, error) {
 			!bytes.Contains(source, []byte(registryIdentifier)) &&
 			!bytes.Contains(source, []byte(reservedPredicateIdentifier)) &&
 			!bytes.Contains(source, []byte(normalizeRegistrationIdentifier)) &&
-			!bytes.Contains(source, []byte(removedReservedMapIdentifier)) {
+			!bytes.Contains(source, []byte(removedReservedMapIdentifier)) &&
+			!bytes.Contains(source, []byte("pluginBackendsForApp")) &&
+			!bytes.Contains(source, []byte("kubernetesBackendClientRegistryInstance")) &&
+			!bytes.Contains(source, []byte("iacStateBackendRegistryInstance")) {
 			continue
 		}
 		fset := token.NewFileSet()
@@ -293,6 +297,18 @@ func pathIsWithinRoot(root, path string) (bool, error) {
 
 func analyzeFiles(files []parsedGoFile, result *auditResult) {
 	legacyInit, legacyRefs, legacy := exactLegacyCurrentMain(files)
+	ownedInit, ownedRefs, owned := exactOwnedBackendProfile(files)
+	if owned {
+		// The application-owned profile preserves the same four in-core
+		// factories and their single exact lookup, without global fallback.
+		legacyInit, legacyRefs, legacy = ownedInit, ownedRefs, true
+		analyzeOwnedBackendAuthority(files, result)
+	}
+	// Historical AST profiles remain useful for fixture regression tests,
+	// but only application-owned provider authority is valid in production.
+	if !result.fixtureMode && !owned {
+		result.addViolation("production requires exact application-owned Kubernetes backend registration and resolution")
+	}
 	if legacy {
 		analyzeLegacyReservedAuthority(files, legacyRefs, result)
 	} else {
@@ -313,7 +329,7 @@ func analyzeFiles(files []parsedGoFile, result *auditResult) {
 	for _, parsed := range files {
 		validateBoundaryLinknames(parsed, result)
 		switch parsed.relPath {
-		case registryFile, coreFile, pluginRegistryFile:
+		case registryFile, coreFile, pluginRegistryFile, ownedBackendScopeFile:
 			for _, spec := range parsed.file.Imports {
 				importPath, err := strconv.Unquote(spec.Path.Value)
 				if err != nil {
@@ -949,7 +965,11 @@ func validateBoundaryLinknames(parsed parsedGoFile, result *auditResult) {
 }
 
 func linknameReferencesBoundarySymbol(symbol string) bool {
-	for _, boundary := range []string{registerIdentifier, registryIdentifier, removedReservedMapIdentifier} {
+	for _, boundary := range []string{
+		registerIdentifier, registryIdentifier, removedReservedMapIdentifier,
+		"pluginBackendsForApp", "stageBackendClients", "pluginBackendRegistryService",
+		"kubernetesBackendClientRegistryInstance", "iacStateBackendRegistryInstance",
+	} {
 		if symbol == boundary || strings.HasSuffix(symbol, "."+boundary) {
 			return true
 		}
@@ -1754,6 +1774,278 @@ func analyzeLegacyReservedAuthority(files []parsedGoFile, allowed map[*ast.Ident
 				}
 			case reservedPredicateIdentifier, normalizeRegistrationIdentifier:
 				result.addViolation("%s:%d legacy current-main contract cannot mix scoped provider-first authority", parsed.relPath, parsed.fset.Position(identifier.Pos()).Line)
+			}
+			return true
+		})
+	}
+}
+
+// Canonical application-owned authority profile. Match complete critical
+// declarations, not substring presence or formatting.
+const ownedCurrentInitSource = `func (m *PlatformKubernetes) Init(app modular.Application) error {
+	accountName, _ := m.config["account"].(string)
+	if accountName != "" {
+		svc, ok := app.SvcRegistry()[accountName]
+		if !ok {
+			return fmt.Errorf("platform.kubernetes %q: account service %q not found", m.name, accountName)
+		}
+		provider, ok := svc.(CloudCredentialProvider)
+		if !ok {
+			return fmt.Errorf("platform.kubernetes %q: service %q does not implement CloudCredentialProvider", m.name, accountName)
+		}
+		m.provider = provider
+	}
+
+	clusterType, _ := m.config["type"].(string)
+	if clusterType == "" {
+		clusterType = "kind"
+	}
+
+	if _, isCore := reservedKubernetesBackendTypes[clusterType]; isCore {
+		// SDK-free in-core backend (kind/k3s/eks/aks) — use the in-process
+		// factory map unchanged.
+		factory, ok := kubernetesBackendRegistry[clusterType]
+		if !ok {
+			return fmt.Errorf("platform.kubernetes %q: unsupported type %q", m.name, clusterType)
+		}
+		backend, err := factory(m.config)
+		if err != nil {
+			return fmt.Errorf("platform.kubernetes %q: creating backend: %w", m.name, err)
+		}
+		m.backend = backend
+	} else {
+		// Not an in-core cluster type: only this application's plugin-backed
+		// ResourceDriver is eligible (ADR 0037).
+		client, ok := pluginBackendsForApp(app).resolveKube(clusterType)
+		if !ok {
+			return fmt.Errorf("platform.kubernetes %q: cluster type %q is not built into workflow core "+
+				"(in-core types: 'kind', 'k3s', 'eks', 'aks'). If %q is a plugin-provided backend "+
+				"(e.g. 'gke' via workflow-plugin-gcp), install and load that plugin",
+				m.name, clusterType, clusterType)
+		}
+		m.backend = newGRPCKubernetesBackend(client)
+	}
+
+	version, _ := m.config["version"].(string)
+	m.state = &KubernetesClusterState{
+		Name:     m.name,
+		Provider: clusterType,
+		Version:  version,
+		Status:   "pending",
+	}
+
+	return app.RegisterService(m.name, m)
+}`
+
+const ownedLegacyRegisterSource = `func RegisterKubernetesBackendClient(name string, client pb.ResourceDriverClient) error {
+	return fmt.Errorf("kubernetes backend registration %q requires an application-scoped PluginBackendRegistry", name)
+}`
+
+const ownedScopeBindSource = `func (r *PluginBackendRegistry) Bind(app modular.Application) error {
+	if nilBackendValue(app) || !reflect.ValueOf(app).Comparable() {
+		return fmt.Errorf("plugin backend registry requires an identifiable application")
+	}
+	current, exists := app.SvcRegistry()[pluginBackendRegistryService]
+	r.mu.Lock()
+	if r.app != nil {
+		same := r.bound && r.app == app
+		r.mu.Unlock()
+		if same {
+			if bound, ok := current.(*PluginBackendRegistry); ok && bound == r {
+				return nil
+			}
+		}
+		return fmt.Errorf("plugin backend registry is already bound or has lost its application binding")
+	}
+	if exists {
+		r.mu.Unlock()
+		return fmt.Errorf("application already owns a service named %q", pluginBackendRegistryService)
+	}
+	// Reserve this application identity before calling outside the registry.
+	// If binding fails, this instance remains non-resolvable and cannot be
+	// transferred to another application, even after an ambiguous registration.
+	r.app = app
+	r.mu.Unlock()
+
+	if err := app.RegisterService(pluginBackendRegistryService, r); err != nil {
+		return fmt.Errorf("bind plugin backend registry: %w", err)
+	}
+	registered, ok := app.SvcRegistry()[pluginBackendRegistryService].(*PluginBackendRegistry)
+	if !ok || registered != r {
+		return fmt.Errorf("plugin backend registry service did not retain its exact application binding")
+	}
+	r.mu.Lock()
+	r.bound = true
+	r.mu.Unlock()
+	return nil
+}`
+
+const ownedScopeResolveSource = `func pluginBackendsForApp(app modular.Application) *PluginBackendRegistry {
+	if nilBackendValue(app) || !reflect.ValueOf(app).Comparable() {
+		return nil
+	}
+	r, ok := app.SvcRegistry()[pluginBackendRegistryService].(*PluginBackendRegistry)
+	if !ok || r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	owned := r.bound && r.app == app
+	r.mu.RUnlock()
+	if !owned {
+		return nil
+	}
+	return r
+}`
+
+const ownedScopePrepareSource = `func (r *PluginBackendRegistry) PrepareBatch(owner string, state map[string]pb.IaCStateBackendClient, kube map[string]pb.ResourceDriverClient, allowOverride bool) (finish func(bool), err error) {
+	if strings.TrimSpace(owner) == "" {
+		return nil, fmt.Errorf("plugin backend registration requires an owner")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.pending {
+		return nil, fmt.Errorf("plugin backend registry already has a pending registration")
+	}
+	stagedState, err := stageBackendClients(r.state, state, reservedIaCStateBackends, owner, "iac.state backend", allowOverride)
+	if err != nil {
+		return nil, err
+	}
+	stagedKube, err := stageBackendClients(r.kube, kube, reservedKubernetesBackendTypes, owner, "kubernetes backend", allowOverride)
+	if err != nil {
+		return nil, err
+	}
+	r.pending = true
+	var once sync.Once
+	return func(commit bool) {
+		once.Do(func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if commit {
+				r.state = stagedState
+				r.kube = stagedKube
+			}
+			r.pending = false
+		})
+	}, nil
+}`
+
+const ownedScopeStageSource = `func stageBackendClients[T any](existing map[string]ownedBackend[T], incoming map[string]T, reserved map[string]struct{}, owner, label string, allowOverride bool) (map[string]ownedBackend[T], error) {
+	staged := maps.Clone(existing)
+	if staged == nil {
+		staged = make(map[string]ownedBackend[T])
+	}
+	seen := make(map[string]bool, len(incoming))
+	for _, raw := range slices.Sorted(maps.Keys(incoming)) {
+		name := strings.TrimSpace(raw)
+		client := incoming[raw]
+		switch {
+		case name == "":
+			return nil, fmt.Errorf("%s registration: name must not be empty", label)
+		case nilBackendValue(client):
+			return nil, fmt.Errorf("%s registration %q: client must not be nil", label, name)
+		case seen[name]:
+			return nil, fmt.Errorf("%s registration: duplicate canonical name %q", label, name)
+		}
+		if _, ok := reserved[name]; ok {
+			return nil, fmt.Errorf("plugin registered reserved %s name %q", label, name)
+		}
+		if previous, ok := staged[name]; ok && !allowOverride {
+			return nil, fmt.Errorf("%s %q is already owned by plugin %q", label, name, previous.owner)
+		}
+		seen[name] = true
+		staged[name] = ownedBackend[T]{owner: owner, client: client}
+	}
+	return staged, nil
+}`
+
+const ownedScopeKubeSource = `func (r *PluginBackendRegistry) resolveKube(name string) (pb.ResourceDriverClient, bool) {
+	if r == nil {
+		return nil, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	entry, ok := r.kube[name]
+	return entry.client, ok
+}`
+
+func exactOwnedBackendProfile(files []parsedGoFile) (*ast.FuncDecl, map[*ast.Ident]bool, bool) {
+	expected := []struct {
+		path, name, source string
+	}{
+		{registryFile, "Init", ownedCurrentInitSource},
+		{pluginRegistryFile, "RegisterKubernetesBackendClient", ownedLegacyRegisterSource},
+		{ownedBackendScopeFile, "Bind", ownedScopeBindSource},
+		{ownedBackendScopeFile, "pluginBackendsForApp", ownedScopeResolveSource},
+		{ownedBackendScopeFile, "PrepareBatch", ownedScopePrepareSource},
+		{ownedBackendScopeFile, "stageBackendClients", ownedScopeStageSource},
+		{ownedBackendScopeFile, "resolveKube", ownedScopeKubeSource},
+	}
+	matched := make([]*ast.FuncDecl, len(expected))
+	counts := make([]int, len(expected))
+	var reserved *ast.ValueSpec
+	mapCount := 0
+	for _, parsed := range files {
+		for _, declaration := range parsed.file.Decls {
+			switch declaration := declaration.(type) {
+			case *ast.FuncDecl:
+				for i, want := range expected {
+					if parsed.relPath != want.path || declaration.Name.Name != want.name {
+						continue
+					}
+					if i == 0 && !isPlatformKubernetesInit(declaration) {
+						continue
+					}
+					counts[i]++
+					if exactLegacyDeclaration(declaration, want.source) {
+						matched[i] = declaration
+					}
+				}
+			case *ast.GenDecl:
+				for _, spec := range declaration.Specs {
+					value, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					for _, name := range value.Names {
+						if name.Name != removedReservedMapIdentifier {
+							continue
+						}
+						mapCount++
+						if parsed.relPath == pluginRegistryFile && declaration.Tok == token.VAR && exactLegacyDeclaration(value, legacyCurrentReservedMapSource) {
+							reserved = value
+						}
+					}
+				}
+			}
+		}
+	}
+	if mapCount != 1 || reserved == nil {
+		return nil, nil, false
+	}
+	for i := range expected {
+		if counts[i] != 1 || matched[i] == nil {
+			return nil, nil, false
+		}
+	}
+	allowed := make(map[*ast.Ident]bool)
+	for _, node := range []ast.Node{reserved, matched[0], matched[4]} {
+		for _, identifier := range identifiersNamed(node, removedReservedMapIdentifier) {
+			allowed[identifier] = true
+		}
+	}
+	return matched[0], allowed, len(allowed) == 3
+}
+
+func analyzeOwnedBackendAuthority(files []parsedGoFile, result *auditResult) {
+	for _, parsed := range files {
+		ast.Inspect(parsed.file, func(node ast.Node) bool {
+			identifier, ok := node.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			switch identifier.Name {
+			case "kubernetesBackendClientRegistryInstance", "iacStateBackendRegistryInstance":
+				result.addViolation("%s:%d process-global plugin backend registry reference is prohibited", parsed.relPath, parsed.fset.Position(identifier.Pos()).Line)
 			}
 			return true
 		})
