@@ -154,15 +154,29 @@ jobs:
       run: |
         KO_DOCKER_REPO="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
         export KO_DOCKER_REPO
+        OCI_NUM='(0|[1-9][0-9]*)'
+        OCI_PRE='(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)'
+        OCI_TAG_RE="^v${OCI_NUM}\.${OCI_NUM}\.${OCI_NUM}(-${OCI_PRE}(\.${OCI_PRE})*)?$"
+        if ! (export LC_ALL=C; [[ ${#TAG_NAME} -le 128 && "$TAG_NAME" =~ $OCI_TAG_RE ]]); then
+          echo "Invalid release tag for OCI publication" >&2
+          exit 1
+        fi
         VERSION="${TAG_NAME#v}"
         CORE_VERSION="${VERSION%%[-+]*}"
         MAJOR_MINOR="$(echo "$CORE_VERSION" | cut -d. -f1-2)"
         SHA_SHORT="${GITHUB_SHA:0:7}"
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        OCI_METADATA="org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+        OCI_METADATA+=",org.opencontainers.image.revision=${GITHUB_SHA}"
+        OCI_METADATA+=",org.opencontainers.image.version=${TAG_NAME}"
+        OCI_METADATA+=",org.opencontainers.image.title=${GITHUB_REPOSITORY##*/}"
 
         ko build ./cmd/server \
           --bare \
           --platform=linux/amd64,linux/arm64 \
           --tags="${TAG_NAME},${VERSION},${MAJOR_MINOR},sha-${SHA_SHORT}" \
+          --image-label="$OCI_METADATA" \
+          --image-annotation="$OCI_METADATA" \
           --sbom=spdx \
           --image-refs=/tmp/image-refs.txt
 
