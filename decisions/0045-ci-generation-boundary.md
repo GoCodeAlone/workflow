@@ -19,7 +19,11 @@ capabilities, not CI file rendering.
 
 Keep `CIPlan`, analysis, and the current first-class renderers in core for now.
 Keep `workflow-plugin-ci-generator` as a plugin consumer of the same core
-package.
+package. Within core, `cigen/plan` owns pure analysis/rendering, and the existing
+`cigen` facade forwards that API and retains artifact validation. Read-only
+preview consumers (including MCP) use the pure package; writer entrypoints
+continue using the full validator and fail closed on lint failures. This is a
+package dependency boundary, not a new renderer/provider contract.
 
 Do not move the GitHub Actions or GitLab renderers into the GitHub/GitLab
 provider plugins in this cleanup. That would make CI bootstrapping depend on

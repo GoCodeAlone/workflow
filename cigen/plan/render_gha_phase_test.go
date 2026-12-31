@@ -1,4 +1,4 @@
-package cigen
+package plan
 
 import (
 	"strings"
@@ -26,8 +26,8 @@ func jobEnv(t *testing.T, yml, job string) map[string]any {
 }
 
 func TestRenderGHA_PerPhaseEnvScoping(t *testing.T) {
-	plan, err := Analyze([]string{"testdata/multisite/deploy.yaml"}, Options{
-		PhaseConfig: "testdata/multisite/deploy.prereq.yaml",
+	plan, err := Analyze([]string{"../testdata/multisite/deploy.yaml"}, Options{
+		PhaseConfig: "../testdata/multisite/deploy.prereq.yaml",
 	})
 	if err != nil {
 		t.Fatalf("Analyze: %v", err)

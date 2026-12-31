@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GoCodeAlone/workflow/cigen"
+	cigen "github.com/GoCodeAlone/workflow/cigen/plan"
 	"github.com/GoCodeAlone/workflow/config"
 	"github.com/GoCodeAlone/workflow/manifest"
 	"github.com/GoCodeAlone/workflow/modernize"

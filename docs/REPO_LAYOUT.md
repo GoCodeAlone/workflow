@@ -16,7 +16,7 @@ application directories at the root.
 | `handlers/` | Workflow handler types. |
 | `plugins/` | Built-in engine plugins. |
 | `plugin/` | Plugin SDK, manifests, external plugin adapters, and contracts. |
-| `cigen/` | Config-derived CI plan analyzer and built-in renderers. |
+| `cigen/` | CI plan/render compatibility facade and artifact validation; preview-only analysis/rendering lives in `cigen/plan/`. |
 | `lint/` | Reusable go/analysis-style static checkers, parameterized for use by any Workflow host app (e.g. `lint/lockio`). |
 | `iac/`, `infra/`, `platform/`, `provider/` | Infrastructure planning, provider, and platform abstractions. |
 | `ui/` | React visual builder. |
@@ -52,8 +52,14 @@ ignored temporary path. If it becomes a durable example, move it under
 ## CI Generation Boundary
 
 `wfctl ci plan` and `wfctl ci generate` use the core `cigen` package for the
-platform-neutral plan and first-class built-in renderers. The
-`workflow-plugin-ci-generator` plugin consumes that same core package for
+platform-neutral plan and first-class built-in renderers. The preview-only MCP
+surface imports `cigen/plan` so it does not link the writer-only linter. The
+existing `cigen` API forwards planning and rendering to the same implementation
+and retains artifact validation; file writers must still validate their output.
+The public plan types remain source-compatible aliases, including their JSON
+representations and keyed literals. Their defining package (as exposed by
+reflection, for example `reflect.Type.PkgPath`) is now `cigen/plan`.
+The `workflow-plugin-ci-generator` plugin consumes that same core package for
 workflow steps. Provider/API plugins such as `workflow-plugin-github`,
 `workflow-plugin-gitlab`, and `workflow-plugin-infra` are not renderer owners.
 See `decisions/0045-ci-generation-boundary.md`.
