@@ -66,7 +66,7 @@ Actions:
   rotate    Trigger rotation of a secret
   sync      Copy secret structure between environments
   setup     Interactively set all secrets for an environment
-  list-orphans  List/delete duplicate-named upstream credentials (e.g. DO Spaces keys)
+  list-orphans  List exact-name upstream credentials; delete one explicitly selected ID
 
 Ad-hoc provider flags (set, get, list, delete, export):
   --provider  Override provider: keychain, env, aws
@@ -88,8 +88,13 @@ Examples:
   wfctl secrets sync --from staging --to production
   wfctl secrets setup --env local
   wfctl secrets setup --env production --auto-gen-keys
-  wfctl secrets list-orphans --source digitalocean.spaces --name workflow-spaces-key
-  wfctl secrets list-orphans --source digitalocean.spaces --name workflow-spaces-key --delete
+  wfctl secrets list-orphans --config infra.yaml --provider credential-provider --type infra.spaces_key --name app-key
+  wfctl secrets list-orphans --config infra.yaml --provider credential-provider --type infra.spaces_key --name app-key --delete --id EXACT_LISTED_ID
+
+list-orphans requires an explicit configured IaC provider and complete inventory
+capability for the resource type. Name-only bulk deletion and --source are no
+longer supported. Confirm that the exact listed credential is unused before
+selecting it for deletion.
 `)
 	return fmt.Errorf("missing or unknown action")
 }

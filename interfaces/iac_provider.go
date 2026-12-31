@@ -99,6 +99,10 @@ type Enumerator interface {
 // paginate transparently. Returning *ResourceOutput keeps the contract
 // consistent with ResourceDriver.Read which also returns this shape.
 //
+// Consumers requiring provably complete inventory must also require the
+// per-resource IaCOperationEnumerateAllComplete capability. Legacy
+// implementations without that declaration are not authoritative.
+//
 // Per ADR 0016. Used by `wfctl infra audit-keys` + `wfctl infra prune`.
 type EnumeratorAll interface {
 	EnumerateAll(ctx context.Context, resourceType string) ([]*ResourceOutput, error)
@@ -195,11 +199,19 @@ type ProviderSizing struct {
 	Specs        map[string]any `json:"specs"`
 }
 
+// IaCOperationEnumerateAllComplete declares that the registered typed
+// Enumerator returns a complete bounded inventory for this exact resource
+// type or returns an error with no partial success. It does not assert a
+// transactional snapshot, ownership, or that any returned resource is unused.
+// Consumers requiring complete evidence must not infer this from ordinary
+// Enumerator registration or provider version alone.
+const IaCOperationEnumerateAllComplete = "enumerate_all_complete"
+
 // IaCCapabilityDeclaration describes a resource type supported by a provider.
 type IaCCapabilityDeclaration struct {
 	ResourceType string   `json:"resource_type"` // infra.database, infra.vpc, etc.
 	Tier         int      `json:"tier"`          // 1=infra, 2=shared, 3=app
-	Operations   []string `json:"operations"`    // create, read, update, delete, scale
+	Operations   []string `json:"operations"`    // create, read, update, delete, scale, enumerate_all_complete
 }
 
 // ResourceSpec is the desired state declaration for a single resource.
