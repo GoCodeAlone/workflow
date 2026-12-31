@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
+	"strings"
 
 	"github.com/GoCodeAlone/workflow/plugin/registry"
 )
@@ -72,6 +74,37 @@ func (d *DOProvider) Push(ctx registry.Context, cfg registry.ProviderConfig, ima
 	}
 	return nil
 }
+
+// PushGuarded retains the registered DO registry's exact image authority and
+// shares its existing Docker transport, with explicit local custody and no
+// implicit login, fallback, tag rewrite or retry.
+func (d *DOProvider) PushGuarded(ctx registry.Context, cfg registry.ProviderConfig, req registry.GuardedPushRequest) (registry.GuardedPushReceipt, error) {
+	path := cfg.Registry.Path
+	const host = "registry.digitalocean.com"
+	name, ok := strings.CutPrefix(path, host+"/")
+	if !ok || !doGuardedRegistryName.MatchString(name) || cfg.Registry.Auth != nil {
+		return registry.GuardedPushReceipt{}, registry.NewGuardedPushFailure("invocation", "invalid_job", false)
+	}
+	rest, ok := strings.CutPrefix(req.ImageRef, path+"/")
+	repo, tag, tagged := strings.Cut(rest, ":")
+	if !ok || !tagged || len(repo) > 255 || !doGuardedRepository.MatchString(repo) || !doGuardedTag.MatchString(tag) {
+		return registry.GuardedPushReceipt{}, registry.NewGuardedPushFailure("invocation", "invalid_job", false)
+	}
+	receipt, err := registry.RunGuardedDockerPush(ctx, req, host)
+	if err != nil {
+		return registry.GuardedPushReceipt{}, err
+	}
+	receipt.Provider = d.Name()
+	return receipt, nil
+}
+
+var (
+	doGuardedRegistryName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	doGuardedRepository   = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`)
+	doGuardedTag          = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+)
+
+var _ registry.GuardedPushProvider = (*DOProvider)(nil)
 
 // Prune fails closed until repository-scoped retention can protect deployed and
 // rollback digests and require approval of each irreversible deletion.
