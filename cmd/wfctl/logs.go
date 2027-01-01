@@ -55,14 +55,15 @@ Options:
   --duration <d>        Max follow duration (default 2m)
   --deployment <id>     Provider deployment ID when supported
   --plugin-dir <dir>    External plugin directory
+  --report <file>       Fresh diagnostic JSON file in a caller-owned directory
 `)
 	return fmt.Errorf("missing or unknown logs action")
 }
 
-func runLogsCapture(args []string, out io.Writer) error {
+func runLogsCapture(args []string, out io.Writer) (resultErr error) {
 	fs := flag.NewFlagSet("logs capture", flag.ContinueOnError)
 	fs.SetOutput(flag.CommandLine.Output())
-	var configFile, envName, resourceName, componentName, logType, deploymentID, pluginDir string
+	var configFile, envName, resourceName, componentName, logType, deploymentID, pluginDir, reportPath string
 	var tailLines int
 	var follow bool
 	var duration time.Duration
@@ -77,8 +78,22 @@ func runLogsCapture(args []string, out io.Writer) error {
 	fs.DurationVar(&duration, "duration", 2*time.Minute, "Max follow duration")
 	fs.StringVar(&deploymentID, "deployment", "", "Provider deployment ID")
 	fs.StringVar(&pluginDir, "plugin-dir", "", "External plugin directory")
+	fs.StringVar(&reportPath, "report", "", "Fresh diagnostic JSON file")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var report *logCaptureReport
+	if reportPath != "" {
+		file, err := openLogCaptureReport(reportPath)
+		if err != nil {
+			return err
+		}
+		report = newLogCaptureReport()
+		defer func() {
+			if err := report.finish(file, resultErr); err != nil && resultErr == nil {
+				resultErr = err
+			}
+		}()
 	}
 	if resourceName == "" {
 		return fmt.Errorf("logs capture: --resource is required")
@@ -87,18 +102,22 @@ func runLogsCapture(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	report.setStage("config_resolution")
 	cfgFile, err := resolveInfraConfig(fs, configFile)
 	if err != nil {
 		return err
 	}
+	report.setStage("config_load")
 	cfg, err := config.LoadFromFile(cfgFile)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+	report.setStage("resource_resolution")
 	spec, providerRef, err := resolveLogCaptureResource(cfg, envName, resourceName)
 	if err != nil {
 		return err
 	}
+	report.setStage("provider_resolution")
 	providerDefs, _, disabled := resolveProviderDefs(cfg, envName)
 	if _, ok := disabled[providerRef]; ok {
 		return fmt.Errorf("logs capture: provider %q is disabled for environment %q", providerRef, envName)
@@ -113,6 +132,9 @@ func runLogsCapture(args []string, out io.Writer) error {
 	defer func() { currentInfraPluginDir = prevPluginDir }()
 
 	ctx := context.Background()
+	if report != nil {
+		ctx = context.WithValue(ctx, logCaptureReportKey{}, report)
+	}
 	if follow && duration > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, duration+logCaptureFollowCompletionGrace)
@@ -122,6 +144,7 @@ func runLogsCapture(args []string, out io.Writer) error {
 	if follow {
 		durationSeconds = int64(duration / time.Second)
 	}
+	report.setStage("provider_load")
 	provider, closer, err := resolveIaCProvider(ctx, def.provType, def.provCfg)
 	if err != nil {
 		return fmt.Errorf("load provider %q: %w", def.provType, err)
@@ -129,6 +152,7 @@ func runLogsCapture(args []string, out io.Writer) error {
 	if closer != nil {
 		defer closer.Close()
 	}
+	report.setStage("capture_capability")
 	capturer, ok := provider.(interfaces.LogCaptureProvider)
 	if !ok {
 		return fmt.Errorf("provider %q does not support log capture", def.provType)
@@ -144,7 +168,12 @@ func runLogsCapture(args []string, out io.Writer) error {
 		DurationSeconds: durationSeconds,
 		DeploymentID:    deploymentID,
 	}
-	return capturer.CaptureLogs(ctx, req, writerLogSink{out: out})
+	report.setStage("capture")
+	var sink interfaces.LogCaptureSink = writerLogSink{out: out}
+	if report != nil {
+		sink = &reportedLogSink{sink: sink, report: report}
+	}
+	return capturer.CaptureLogs(ctx, req, sink)
 }
 
 func normalizeLogCaptureType(s string) (string, error) {
