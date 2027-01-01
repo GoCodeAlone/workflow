@@ -28,6 +28,9 @@ type TemplateStampMode uint8
 const (
 	TemplateStampDirectoryOnly TemplateStampMode = iota
 	TemplateStampGoReleaserVersioned
+	// Explicit declared directory stamp; unlike the legacy zero value, the
+	// exact publisher platform, basename, and member policy is mandatory.
+	TemplateStampGoReleaserDirectory
 )
 
 // TemplateArchive binds bytes to previously resolved exact source and asset
@@ -139,8 +142,11 @@ func verifyTemplateArchive(ctx context.Context, target TemplateArchive, body io.
 		return Proof{}, err
 	}
 	var members map[string]templateMemberExpectation
+	if target.Stamp == TemplateStampGoReleaserDirectory && target.MemberPolicy == nil {
+		return Proof{}, errors.New("declared directory stamp requires member policy")
+	}
 	if target.MemberPolicy != nil {
-		if target.Stamp != TemplateStampGoReleaserVersioned || target.VersionedPolicy == nil {
+		if (target.Stamp != TemplateStampGoReleaserVersioned && target.Stamp != TemplateStampGoReleaserDirectory) || target.VersionedPolicy == nil {
 			return Proof{}, errors.New("declared member policy requires explicit versioned platform policy")
 		}
 		members, err = expectedTemplateArchiveMembers(target.MemberPolicy, target.VersionedPolicy, target.Platform)
@@ -315,7 +321,10 @@ func projectSource(raw []byte, target TemplateArchive) (map[string]any, error) {
 			return nil, errors.New("versioned template policy requires a versioned stamp")
 		}
 		// Preserve the original source template projection exactly.
-	case TemplateStampGoReleaserVersioned:
+	case TemplateStampGoReleaserVersioned, TemplateStampGoReleaserDirectory:
+		if target.Stamp == TemplateStampGoReleaserDirectory && target.VersionedPolicy == nil {
+			return nil, errors.New("declared directory stamp requires platform policy")
+		}
 		if err := projectVersionedTemplateDownloads(source, target, origin); err != nil {
 			return nil, err
 		}
@@ -360,6 +369,24 @@ func VersionedTemplateArchiveName(pluginName, version, os, arch string) (string,
 	return pluginName + "_" + version + "_" + os + "_" + arch + ".tar.gz", true
 }
 
+// TemplateArchiveNameForStamp selects a closed, exact archive naming rule.
+// It conveys no publisher authority. The legacy directory-only stamp uses
+// its separate existing catalog role selector, never this function.
+func TemplateArchiveNameForStamp(stamp TemplateStampMode, pluginName, version, os, arch string) (string, bool) {
+	name, ok := VersionedTemplateArchiveName(pluginName, version, os, arch)
+	if !ok {
+		return "", false
+	}
+	switch stamp {
+	case TemplateStampGoReleaserVersioned:
+		return name, true
+	case TemplateStampGoReleaserDirectory:
+		return pluginName + "-" + os + "-" + arch + ".tar.gz", true
+	default:
+		return "", false
+	}
+}
+
 func projectVersionedTemplateDownloads(source map[string]any, target TemplateArchive, origin string) error {
 	platforms, sourceVersion, err := versionedTemplatePlatformSet(target.VersionedPolicy)
 	if err != nil {
@@ -377,8 +404,8 @@ func projectVersionedTemplateDownloads(source map[string]any, target TemplateArc
 		}
 		os, _ := download["os"].(string)
 		arch, _ := download["arch"].(string)
-		oldName, ok := VersionedTemplateArchiveName(target.PluginName, sourceVersion, os, arch)
-		newName, valid := VersionedTemplateArchiveName(target.PluginName, target.Version, os, arch)
+		oldName, ok := TemplateArchiveNameForStamp(target.Stamp, target.PluginName, sourceVersion, os, arch)
+		newName, valid := TemplateArchiveNameForStamp(target.Stamp, target.PluginName, target.Version, os, arch)
 		platform := TemplatePlatform{OS: os, Arch: arch}
 		if !ok || !valid || !platforms[platform] || seen[platform] || download["url"] != origin+"/releases/download/v"+sourceVersion+"/"+oldName {
 			return errors.New("versioned template platform or source URL mismatch")

@@ -37,7 +37,7 @@ func ValidateTemplateOwnerRole(role TemplateOwnerRole) error {
 		!repoPart.MatchString(role.Catalog) || role.Catalog == "." || role.Catalog == ".." || len(role.Catalog) > maxTemplatePluginNameBytes ||
 		!repoPart.MatchString(role.Artifact) || role.Artifact == "." || role.Artifact == ".." || len(role.Artifact) > maxTemplatePluginNameBytes ||
 		(role.CatalogProfile != "" && role.CatalogProfile != PrivatePublicSourceCatalogProfile) ||
-		role.Stamp != TemplateStampGoReleaserVersioned || role.VersionedPolicy == nil {
+		(role.Stamp != TemplateStampGoReleaserVersioned && role.Stamp != TemplateStampGoReleaserDirectory) || role.VersionedPolicy == nil {
 		return errors.New("invalid explicit template owner declaration")
 	}
 	return validateTemplateMemberPolicy(role.MemberPolicy, role.VersionedPolicy)

@@ -94,7 +94,16 @@ func registryTemplateMode(s string) (int64, bool) {
 
 func (wire registryTemplateRoleWire) typedRole() (TemplateOwnerRole, error) {
 	var role TemplateOwnerRole
-	if wire.CatalogProfile != "public" || wire.MetadataFile != "plugin.json" || wire.Stamp != "goreleaser-versioned" ||
+	var stamp TemplateStampMode
+	switch wire.Stamp {
+	case "goreleaser-versioned":
+		stamp = TemplateStampGoReleaserVersioned
+	case "goreleaser-directory":
+		stamp = TemplateStampGoReleaserDirectory
+	default:
+		return role, errors.New("invalid declared public template role")
+	}
+	if wire.CatalogProfile != "public" || wire.MetadataFile != "plugin.json" ||
 		!registryTemplatePositiveID(wire.PublisherRepositoryID) || !registryTemplatePositiveID(wire.PublisherOwnerID) ||
 		len(wire.Platforms) == 0 || len(wire.Platforms) > 6 || len(wire.RequiredMembers) == 0 || len(wire.RequiredMembers) >= 512 {
 		return role, errors.New("invalid declared public template role")
@@ -103,7 +112,7 @@ func (wire registryTemplateRoleWire) typedRole() (TemplateOwnerRole, error) {
 	// value once. Private-source metadata is not supported by this route.
 	role = TemplateOwnerRole{
 		Repository: wire.PublisherRepository, Catalog: wire.Catalog, Artifact: wire.Artifact,
-		Stamp:           TemplateStampGoReleaserVersioned,
+		Stamp:           stamp,
 		VersionedPolicy: &VersionedTemplatePolicy{SourceDownloadVersion: wire.SourceDownloadVersion},
 		MemberPolicy:    &TemplateMemberPolicy{},
 	}
