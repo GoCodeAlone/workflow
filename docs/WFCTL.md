@@ -927,6 +927,52 @@ wfctl plugin release-workflow --path .github/workflows/release.yml --fix
 | `--path` | `.github/workflows/release.yml` | Release workflow to audit |
 | `--fix` | `false` | Rewrite known stale wfctl install patterns |
 
+#### `plugin verify-release-archives`
+
+Compare exact local release archives with caller-owned source and build
+outputs, without extracting or executing archive members or contacting a
+provider.
+
+```bash
+wfctl plugin verify-release-archives --plan release-plan.json ./owned-build
+```
+
+The plan is a JSON file relative to the caller's owned, quiescent root. Its
+exact top-level keys are `schema` (`workflow.release-archive-plan.v1`),
+`archives`, and `metadata` (an array, possibly empty).
+
+- Each archive declares `target`, relative `path`, exact compressed `bytes`,
+  canonical lowercase `sha256` (with the `sha256:` prefix), and `members`.
+  The caller independently establishes the archive identity; it is not
+  inferred from archive contents. Versioned and unversioned archive names
+  are supported through explicit paths, not repository-specific rules.
+- Each member declares its flat archive `name`, relative expected local
+  file `path`, `role` (`source` or `binary`), and exact archive header
+  `mode` as a decimal JSON integer (for example, 420 for 0644 or 493 for
+  0755). Exactly one binary is required per target; expected sizes and
+  hashes come from the held local files. Source paths may be shared across
+  targets; binary paths and target identities must be distinct.
+- Each metadata record declares relative `path`, exact `bytes`, and
+  canonical `sha256`. Bounded strict JSON framing and byte equality are
+  verified, not application-specific metadata semantics.
+
+The command bounds plan and metadata files to 1 MiB each, 16 archives and
+128 members in total, 1 GiB aggregate compressed bytes and 3 GiB aggregate
+expanded bytes; each binary input is limited to 256 MiB. It accepts only
+single-member gzip streams containing flat, nonempty regular USTAR files;
+archive links, sparse entries, PAX/GNU extensions and trailing foreign
+bytes are refused. Local symlinks and physical aliases among declared
+inputs are refused; a sole preexisting hardlink to an otherwise
+unreferenced inode is not detected. Use only a trusted, quiescent owned
+root, and an outer process deadline for stalled filesystem I/O.
+
+All archives must match before a single
+`workflow.release-archive-proof.v1` JSON report with archive, member, and
+metadata counts is emitted. Any mismatch refuses the plan without a success
+report. This demonstrates local byte equality only, not signed source
+provenance, runtime compatibility, immutable publication, registry
+registration, or permission to publish.
+
 #### `plugin test`
 
 Run a plugin through its full lifecycle in a test harness.

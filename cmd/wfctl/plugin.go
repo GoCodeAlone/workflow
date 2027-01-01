@@ -52,6 +52,8 @@ func runPlugin(args []string) error {
 		return runPluginReleaseWorkflow(subArgs)
 	case "verify-capabilities":
 		return runPluginVerifyCapabilities(subArgs)
+	case "verify-release-archives":
+		return runPluginVerifyReleaseArchives(subArgs)
 	case "registry-sync":
 		return runPluginRegistrySync(subArgs)
 	case "conformance":
@@ -93,6 +95,7 @@ Subcommands:
   validate-contract  Validate a plugin source directory against the release contract (workflow#758)
   release-workflow  Audit/fix plugin release workflow wfctl installation
   verify-capabilities  Spawn plugin binary, verify runtime GetManifest matches plugin.json
+  verify-release-archives  Compare exact local release archive bytes with an owned, quiescent source/build plan
   registry-sync  Sync registry manifest versions/capabilities from upstream release tags; subcommands: core, readme (workflow#762)
   conformance Run executable plugin/host conformance checks
   info     Show details about an installed plugin
