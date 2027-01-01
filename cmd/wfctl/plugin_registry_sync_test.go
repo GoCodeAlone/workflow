@@ -410,6 +410,112 @@ func TestPluginRegistrySync_PublishGradeSemverGate(t *testing.T) {
 	}
 }
 
+// TestPluginRegistrySync_VersionComparisonWithoutSystemSort verifies the
+// release comparison uses the engine's typed numeric order without depending
+// on a platform-specific command (including GNU sort on Windows).
+func TestPluginRegistrySync_VersionComparisonWithoutSystemSort(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	cases := []struct {
+		name, newer, older string
+		want               bool
+	}{
+		{"patch", "0.4.2", "0.4.1", true},
+		{"minor numeric", "0.10.0", "0.9.99", true},
+		{"major numeric", "10.0.0", "9.99.99", true},
+		{"patch numeric", "1.2.10", "1.2.9", true},
+		{"older", "1.9.99", "1.10.0", false},
+		{"equal", "1.2.3", "1.2.3", false},
+		{"numeric equivalent", "1.02.3", "1.2.3", false},
+		{"zero equal", "0.0.0", "0.0.0", false},
+		{"invalid new", "1.2.3-rc1", "1.2.2", false},
+		{"invalid old", "1.2.3", "1.2", false},
+		{"build metadata", "1.2.3+build", "1.2.2", false},
+		{"negative", "-1.2.3", "0.0.0", false},
+		{"signed component", "1.+2.3", "1.1.0", false},
+		{"whitespace", " 1.2.3", "1.2.2", false},
+		{"prefixed", "v1.2.3", "1.2.2", false},
+		{"overflow", "999999999999999999999999999999.0.0", "1.2.2", false},
+		{"overflow old", "1.2.3", "0.999999999999999999999999999999.0", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := versionGT(tc.newer, tc.older); got != tc.want {
+				t.Errorf("versionGT(%q, %q) = %v, want %v", tc.newer, tc.older, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPluginRegistrySync_DefaultBumpsVersionWithoutSystemSort(t *testing.T) {
+	restoreRegistrySyncTestHooks(t)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+
+	oldBaseURL := gitHubAPIBaseURL
+	oldClient := gitHubAPIClient
+	t.Cleanup(func() {
+		gitHubAPIBaseURL = oldBaseURL
+		gitHubAPIClient = oldClient
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/owner/repo/releases/latest":
+			fmt.Fprint(w, `{"tag_name":"v0.4.2","assets":[]}`)
+		case "/repos/owner/repo/releases/tags/v0.4.1":
+			fmt.Fprint(w, `{"tag_name":"v0.4.1","assets":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	gitHubAPIBaseURL = srv.URL
+	gitHubAPIClient = srv.Client()
+
+	registrySyncReleaseDownloads = func(ghRepo, tag string) ([]releaseAsset, error) {
+		if ghRepo != "owner/repo" || tag != "v0.4.2" {
+			t.Fatalf("release downloads args = %q %q, want owner/repo v0.4.2", ghRepo, tag)
+		}
+		return []releaseAsset{{
+			Name: "workflow-plugin-foo-linux-amd64.tar.gz",
+			OS:   "linux",
+			Arch: "amd64",
+			URL:  "https://github.com/owner/repo/releases/download/v0.4.2/workflow-plugin-foo-linux-amd64.tar.gz",
+		}}, nil
+	}
+	registrySyncFetchPluginJSON = func(ghRepo, tag string) (map[string]any, error) {
+		if ghRepo != "owner/repo" || (tag != "v0.4.1" && tag != "v0.4.2") {
+			t.Fatalf("unexpected fetchPluginJSON args: %q %q", ghRepo, tag)
+		}
+		return nil, nil
+	}
+
+	registry := t.TempDir()
+	manifest := filepath.Join(registry, "plugins", "foo", "manifest.json")
+	mustWrite(t, manifest, `{
+  "name": "workflow-plugin-foo",
+  "version": "0.4.1",
+  "repository": "https://github.com/owner/repo",
+  "type": "external",
+  "downloads": [{
+    "os": "linux",
+    "arch": "amd64",
+    "url": "https://github.com/owner/repo/releases/download/v0.4.1/workflow-plugin-foo-linux-amd64.tar.gz"
+  }]
+}`)
+	if err := syncDefault(registry, true, "foo", false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readJSONFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["version"] != "0.4.2" || !downloadsMatchVersion(got, "0.4.2") {
+		t.Fatalf("registry sync kept old version or downloads: %#v", got)
+	}
+}
+
 // TestPluginRegistrySync_UsageHelp verifies the subcommand prints usage.
 func TestPluginRegistrySync_UsageHelp(t *testing.T) {
 	// Capture os.Stderr (flag.Usage writes there).

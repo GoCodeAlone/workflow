@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/GoCodeAlone/workflow/internal/plugincustody"
+	engineplugin "github.com/GoCodeAlone/workflow/plugin"
 )
 
 // runPluginRegistrySync ports workflow-registry/scripts/sync-versions.sh +
@@ -697,23 +698,18 @@ func downloadsMatchVersion(raw map[string]any, version string) bool {
 	return true
 }
 
-// versionGT returns true when newVer > oldVer using `sort -V` semantics
-// (the bash script's comparator). Preserves bash parity per plan C2; a
-// semver-correct comparator can swap in after the parity cycle.
+// versionGT compares flat release-grade versions using the same typed
+// semantic version parser and numeric comparison as the engine.
 func versionGT(newVer, oldVer string) bool {
-	cmd := exec.Command("sort", "-V")
-	cmd.Stdin = strings.NewReader(newVer + "\n" + oldVer + "\n")
-	out, err := cmd.Output()
+	if !PublishGradeSemverRe.MatchString("v"+newVer) || !PublishGradeSemverRe.MatchString("v"+oldVer) {
+		return false
+	}
+	newVersion, err := engineplugin.ParseSemver(newVer)
 	if err != nil {
 		return false
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 2 {
-		return false
-	}
-	// If sorted ascending, the larger value is at index 1. newVer > oldVer
-	// iff newVer appears second.
-	return lines[1] == newVer && newVer != oldVer
+	oldVersion, err := engineplugin.ParseSemver(oldVer)
+	return err == nil && newVersion.Compare(oldVersion) > 0
 }
 
 func applyFix(manifestPath string, raw map[string]any, ghRepo, targetTag, targetVersion string) error {
