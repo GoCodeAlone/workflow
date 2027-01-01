@@ -116,16 +116,18 @@ func PreparePairPush(artifact io.ReaderAt, expected Expected, limits Limits, ci 
 		registries[r.Name] = r
 	}
 	containers := make(map[string]config.CIContainerTarget, len(ci.Build.Containers))
-	for _, target := range ci.Build.Containers {
+	for i := range ci.Build.Containers {
+		target := &ci.Build.Containers[i]
 		if _, exists := containers[target.Name]; exists || target.Name == "" {
 			return refuse()
 		}
-		containers[target.Name] = target
+		containers[target.Name] = *target
 	}
 	plan := &PreparedPairPush{receipt: receipt, expectedArtifactDigest: expected.ArtifactDigest, expectedArtifactID: expected.ArtifactID, expectedArtifactSize: expected.ArtifactSize, used: &atomic.Bool{}}
 	configs := [2]string{receipt.App.Witness.Config, receipt.Migrate.Witness.Config}
-	for _, l := range local {
-		d := l.Destination
+	for j := range local {
+		l := &local[j]
+		d, request := l.Destination, l.Request
 		i, ok := positions[d.Role]
 		if !ok || localRoles[i] || destinations[i] != d || l.ConfigDigest != configs[i] {
 			return refuse()
@@ -140,7 +142,7 @@ func PreparePairPush(artifact io.ReaderAt, expected Expected, limits Limits, ci 
 		// route for this contract. No unapproved provider API override,
 		// auth source or retention action can cross the approved target.
 		if !ok || reg.Type != d.Provider || reg.Path != d.RegistryPath || reg.APIBaseURL != "" || reg.Auth != nil || reg.Retention != nil ||
-			l.Request.ImageRef != reg.Path+"/"+target.Name+":"+target.Tag || !registry.ValidGuardedPushRequest(l.Request) {
+			request.ImageRef != reg.Path+"/"+target.Name+":"+target.Tag || !registry.ValidGuardedPushRequest(request) {
 			return refuse()
 		}
 		owner, ok := registry.Get(reg.Type)
@@ -154,10 +156,10 @@ func PreparePairPush(artifact io.ReaderAt, expected Expected, limits Limits, ci 
 		// All optional pointer-bearing settings are refused above. The
 		// retained value contains only the approved immutable strings.
 		providerConfig := registry.ProviderConfig{Registry: reg}
-		if guarded.ValidateGuardedPush(providerConfig, l.Request) != nil {
+		if guarded.ValidateGuardedPush(providerConfig, request) != nil {
 			return refuse()
 		}
-		plan.jobs[i] = pairPushJob{destination: d, config: providerConfig, provider: guarded, request: l.Request}
+		plan.jobs[i] = pairPushJob{destination: d, config: providerConfig, provider: guarded, request: request}
 	}
 	if plan.jobs[0].request.ImageRef == plan.jobs[1].request.ImageRef ||
 		(plan.jobs[0].request.DaemonID == plan.jobs[1].request.DaemonID && plan.jobs[0].request.ImageID == plan.jobs[1].request.ImageID && configs[0] != configs[1]) {
@@ -179,7 +181,8 @@ func (plan *PreparedPairPush) PushOnce(ctx context.Context) (PairPushResult, err
 	}
 	result.Source, result.CaptureID = plan.receipt.Source, plan.receipt.CaptureID
 	result.ArtifactDigest, result.ArtifactID, result.ArtifactSize = plan.expectedArtifactDigest, plan.expectedArtifactID, plan.expectedArtifactSize
-	for i, job := range plan.jobs {
+	for i := range plan.jobs {
+		job := &plan.jobs[i]
 		if ctx.Err() != nil {
 			return result, ErrPairPushUnproved
 		}

@@ -202,26 +202,27 @@ func TestPairPushUsesVerifiedCaptureOneShot(t *testing.T) {
 				provider.requests[0].ImageID != digest([]byte("app-actual-image-id")) {
 				t.Fatal("verified bundle / first destination custody lost")
 			}
-			if name == "first_refused" {
+			switch name {
+			case "first_refused":
 				if !errors.Is(err, ErrPairPushUnproved) || len(provider.pushes) != 1 ||
 					result.Observations[0].Disposition != PairPushRefusedBeforeEffect ||
 					result.Observations[1].Disposition != PairPushNotAttempted {
 					t.Fatal("refused first push did not stop pair")
 				}
-			} else if name == "first_joined_ambiguous" || name == "first_wrapped_refusal" {
+			case "first_joined_ambiguous", "first_wrapped_refusal":
 				if !errors.Is(err, ErrPairPushUnproved) || len(provider.pushes) != 1 ||
 					result.Observations[0].Disposition != PairPushUnknown || result.Observations[0].Receipt != nil ||
 					result.Observations[1].Disposition != PairPushNotAttempted {
 					t.Fatal("ambiguous wrapper was misclassified or pair continued")
 				}
-			} else if name == "both_receipts" {
+			case "both_receipts":
 				if err != nil || len(provider.pushes) != 2 ||
 					result.Observations[0].Disposition != PairPushReceiptUnverified ||
 					result.Observations[1].Disposition != PairPushReceiptUnverified ||
 					result.Observations[0].Receipt == nil || result.Observations[1].Receipt == nil {
 					t.Fatal("valid receipt pair not retained as unverified")
 				}
-			} else {
+			default:
 				if !errors.Is(err, ErrPairPushUnproved) || len(provider.pushes) != 2 ||
 					result.Observations[0].Disposition != PairPushReceiptUnverified ||
 					result.Observations[0].Receipt == nil || result.Observations[1].Disposition != PairPushUnknown ||
