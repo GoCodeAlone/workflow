@@ -229,10 +229,6 @@ func validateRegistrySyncOperationV2Manifest(o registrySyncOperationV2, data []b
 // V2 identity and custody fields are exact lower-case keys. A single case
 // alias is ambiguous even when there is no second key to trigger duplicate
 // rejection. The same guard applies before public reads and at postimage.
-func registrySyncV2ManifestIdentityKeys(m map[string]any) bool {
-	return registrySyncV2ManifestIdentityKeysForProfile(m, "")
-}
-
 func registrySyncV2ManifestIdentityKeysForProfile(m map[string]any, profile string) bool {
 	for key := range m {
 		switch strings.ToLower(key) {

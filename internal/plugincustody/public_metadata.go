@@ -40,7 +40,6 @@ type PublicTemplateReleaseAsset struct {
 	Name, Digest, BrowserDownloadURL string
 }
 
-const publicTemplateRepository = "GoCodeAlone/workflow-plugin-github"
 const publicMetadataHost = "https://api.github.com"
 const publicMetadataMaxBody = 4 << 20
 const publicMetadataMaxTotal = 32 << 20
