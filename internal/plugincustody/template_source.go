@@ -1,40 +1,73 @@
 package plugincustody
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // TemplateOwnerRole identifies a registered public source release contract,
 // including its separate catalog distribution policy. Only these exact
 // reviewed tuples may be used by the public metadata/registry assembly.
 type TemplateOwnerRole struct {
-	Repository     string
-	Catalog        string
-	Artifact       string
-	Stamp          TemplateStampMode
-	CatalogProfile string
+	Repository      string
+	Catalog         string
+	Artifact        string
+	Stamp           TemplateStampMode
+	CatalogProfile  string
+	VersionedPolicy *VersionedTemplatePolicy
+	MemberPolicy    *TemplateMemberPolicy
 }
 
 const PrivatePublicSourceCatalogProfile = "private-public-source"
 
-func RegisteredTemplateOwnerForCatalog(catalog string) (TemplateOwnerRole, bool) {
-	switch catalog {
-	case "github":
-		return RegisteredTemplateOwner("GoCodeAlone/workflow-plugin-github")
-	case "workflow-plugin-agent":
-		return RegisteredTemplateOwner("GoCodeAlone/workflow-plugin-agent")
-	default:
-		return TemplateOwnerRole{}, false
+// ValidateTemplateOwnerRole checks the structural policy, not publisher
+// authorization. The caller must resolve new declarations from independently
+// reviewed, trusted catalog state before use. Existing registered roles
+// preserve their exact legacy contract; they cannot be overridden by a caller.
+func ValidateTemplateOwnerRole(role TemplateOwnerRole) error {
+	for _, registered := range legacyRegisteredTemplateOwners() {
+		if strings.EqualFold(role.Repository, registered.Repository) || strings.EqualFold(role.Catalog, registered.Catalog) {
+			if role == registered {
+				return nil
+			}
+			return errors.New("registered template owner policy mismatch")
+		}
+	}
+	if !validRepo(role.Repository) || len(role.Repository) > maxTemplateRepositoryBytes ||
+		!repoPart.MatchString(role.Catalog) || role.Catalog == "." || role.Catalog == ".." || len(role.Catalog) > maxTemplatePluginNameBytes ||
+		!repoPart.MatchString(role.Artifact) || role.Artifact == "." || role.Artifact == ".." || len(role.Artifact) > maxTemplatePluginNameBytes ||
+		(role.CatalogProfile != "" && role.CatalogProfile != PrivatePublicSourceCatalogProfile) ||
+		role.Stamp != TemplateStampGoReleaserVersioned || role.VersionedPolicy == nil {
+		return errors.New("invalid explicit template owner declaration")
+	}
+	return validateTemplateMemberPolicy(role.MemberPolicy, role.VersionedPolicy)
+}
+
+// Keep the existing built-in legacy compatibility registrations in one place.
+// New roles must be declarative catalog owner input, not additions here.
+func legacyRegisteredTemplateOwners() []TemplateOwnerRole {
+	return []TemplateOwnerRole{
+		{Repository: "GoCodeAlone/workflow-plugin-github", Catalog: "github", Artifact: "workflow-plugin-github"},
+		{Repository: "GoCodeAlone/workflow-plugin-agent", Catalog: "workflow-plugin-agent", Artifact: "workflow-plugin-agent", Stamp: TemplateStampGoReleaserVersioned, CatalogProfile: PrivatePublicSourceCatalogProfile},
 	}
 }
 
-func RegisteredTemplateOwner(repo string) (TemplateOwnerRole, bool) {
-	switch repo {
-	case "GoCodeAlone/workflow-plugin-github":
-		return TemplateOwnerRole{Repository: repo, Catalog: "github", Artifact: "workflow-plugin-github"}, true
-	case "GoCodeAlone/workflow-plugin-agent":
-		return TemplateOwnerRole{Repository: repo, Catalog: "workflow-plugin-agent", Artifact: "workflow-plugin-agent", Stamp: TemplateStampGoReleaserVersioned, CatalogProfile: PrivatePublicSourceCatalogProfile}, true
-	default:
-		return TemplateOwnerRole{}, false
+func RegisteredTemplateOwnerForCatalog(catalog string) (TemplateOwnerRole, bool) {
+	for _, role := range legacyRegisteredTemplateOwners() {
+		if role.Catalog == catalog {
+			return role, true
+		}
 	}
+	return TemplateOwnerRole{}, false
+}
+
+func RegisteredTemplateOwner(repo string) (TemplateOwnerRole, bool) {
+	for _, role := range legacyRegisteredTemplateOwners() {
+		if role.Repository == repo {
+			return role, true
+		}
+	}
+	return TemplateOwnerRole{}, false
 }
 
 // ValidateTemplateSource preflights the exact template identity and projection
@@ -47,13 +80,19 @@ func ValidateTemplateSource(pluginName, repository, version string, raw []byte) 
 // ValidateTemplateSourceWithStamp applies the registered owner's closed
 // stamp projection, without asserting release or archive authority.
 func ValidateTemplateSourceWithStamp(pluginName, repository, version string, stamp TemplateStampMode, raw []byte) error {
+	return ValidateTemplateSourceWithPolicy(pluginName, repository, version, stamp, nil, raw)
+}
+
+// ValidateTemplateSourceWithPolicy preflights the exact declared platform and
+// URL stamp projection. It does not establish publisher or release authority.
+func ValidateTemplateSourceWithPolicy(pluginName, repository, version string, stamp TemplateStampMode, policy *VersionedTemplatePolicy, raw []byte) error {
 	if pluginName == "" || len(pluginName) > maxTemplatePluginNameBytes ||
 		len(repository) > maxTemplateRepositoryBytes || len(version) > maxTemplateVersionBytes ||
 		!validRepo(repository) || !stableVersion.MatchString(version) || version == "0.0.0" ||
 		len(raw) > 1<<20 {
 		return errors.New("invalid template source identity")
 	}
-	_, err := projectSource(raw, TemplateArchive{PluginName: pluginName, Repository: repository, Version: version, Stamp: stamp})
+	_, err := projectSource(raw, TemplateArchive{PluginName: pluginName, Repository: repository, Version: version, Stamp: stamp, VersionedPolicy: policy})
 	return err
 }
 

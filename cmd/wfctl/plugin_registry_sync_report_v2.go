@@ -108,6 +108,16 @@ func registrySyncV2PositiveDecimal(s string, max int64) bool {
 }
 
 func validateRegistrySyncOperationV2(o registrySyncOperationV2) error {
+	role, registered := plugincustody.RegisteredTemplateOwner(o.Repository)
+	if !registered {
+		return fmt.Errorf("unsupported registered template owner")
+	}
+	return validateRegistrySyncOperationV2ForRole(o, role)
+}
+
+// Validate against a separately supplied, reviewed role, never infer authority
+// from the operation itself. Existing public decode uses only legacy roles.
+func validateRegistrySyncOperationV2ForRole(o registrySyncOperationV2, role plugincustody.TemplateOwnerRole) error {
 	invalid := func() error { return fmt.Errorf("invalid %s report bindings", registrySyncOperationSchemaV2) }
 	if o.Schema != registrySyncOperationSchemaV2 || len(o.NewVersion) > 64 || len(o.Repository) > 256 ||
 		len(o.Plugin) > 256 || !registrySyncV2Name.MatchString(o.Plugin) || o.NewVersion == "0.0.0" ||
@@ -119,8 +129,7 @@ func validateRegistrySyncOperationV2(o registrySyncOperationV2) error {
 	if err := validateRegistrySyncOperation(common); err != nil {
 		return invalid()
 	}
-	role, registered := plugincustody.RegisteredTemplateOwner(o.Repository)
-	if !registered || role.Catalog != o.Plugin || role.Artifact != o.Artifact || o.MetadataFile != "plugin.json" || o.CatalogProfile != role.CatalogProfile || len(o.Selected) != 6 ||
+	if plugincustody.ValidateTemplateOwnerRole(role) != nil || role.Repository != o.Repository || role.Catalog != o.Plugin || role.Artifact != o.Artifact || o.MetadataFile != "plugin.json" || o.CatalogProfile != role.CatalogProfile ||
 		!registrySyncV2PositiveDecimal(o.Release.ID, 1<<63-1) {
 		return invalid()
 	}
@@ -137,7 +146,11 @@ func validateRegistrySyncOperationV2(o registrySyncOperationV2) error {
 			return invalid()
 		}
 		assets[a.Name] = a
-		if goos, goarch, ok := releaseAssetPlatform(a.Name); ok {
+		goos, goarch, ok, err := registrySyncTemplateAssetPlatform(role, o.NewVersion, a.Name)
+		if err != nil {
+			return invalid()
+		}
+		if ok {
 			platforms = append(platforms, releaseAsset{Name: a.Name, OS: goos, Arch: goarch, URL: a.URL})
 		}
 	}
@@ -152,7 +165,7 @@ func validateRegistrySyncOperationV2(o registrySyncOperationV2) error {
 		return invalid()
 	}
 	selected, err := registrySyncTemplateDownloads(role, o.NewVersion, platforms)
-	if err != nil || len(selected) != 6 {
+	if err != nil || len(selected) == 0 || len(o.Selected) != len(selected) {
 		return invalid()
 	}
 	for i := range o.Selected {
@@ -177,8 +190,17 @@ func validateRegistrySyncOperationV2(o registrySyncOperationV2) error {
 // alternate encodings, duplicated fields and ambiguous aliases cannot stand in
 // for the generated postimage. This checks bindings, not authenticity.
 func validateRegistrySyncOperationV2Manifest(o registrySyncOperationV2, data []byte) error {
+	role, registered := plugincustody.RegisteredTemplateOwner(o.Repository)
+	if !registered {
+		return fmt.Errorf("unsupported registered template owner")
+	}
+	return validateRegistrySyncOperationV2ManifestForRole(o, data, role)
+}
+
+// The trusted caller supplies the exact reviewed role used for archive proof.
+func validateRegistrySyncOperationV2ManifestForRole(o registrySyncOperationV2, data []byte, role plugincustody.TemplateOwnerRole) error {
 	invalid := func() error { return fmt.Errorf("v2 registry postimage does not match receipt") }
-	if err := validateRegistrySyncOperationV2(o); err != nil {
+	if err := validateRegistrySyncOperationV2ForRole(o, role); err != nil {
 		return err
 	}
 	if len(data) > 1<<20 || !utf8.Valid(data) || "sha256:"+registrySyncSHA256(data) != o.ManifestDigest {
@@ -211,7 +233,7 @@ func validateRegistrySyncOperationV2Manifest(o registrySyncOperationV2, data []b
 		return invalid()
 	}
 	downloads, ok := m["downloads"].([]any)
-	if !ok || len(downloads) != 6 {
+	if !ok || len(downloads) != len(o.Selected) {
 		return invalid()
 	}
 	for i, raw := range downloads {
