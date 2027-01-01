@@ -221,7 +221,11 @@ func TestRegistryV2GitOwnerExactStageAllowlistAndEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stage, err := registrySyncV2Stage(f.manifestPath, []byte("fixture staged bytes"), 0644)
+	before, err := registrySyncV2ReadFile(f.manifestPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := registrySyncV2Stage(f.manifestPath, []byte("fixture staged bytes"), before.info.Mode(), before.security)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,5 +410,44 @@ func TestRegistryV2GitCommandAllowlist(t *testing.T) {
 		if g.allowedCommand(c.scratch, c.args) {
 			t.Fatal("untrusted Git command admitted")
 		}
+	}
+}
+
+func TestRegistryV2GitOwnerNativeTopLevelSpelling(t *testing.T) {
+	f := registryV2LocalFixtureNew(t, false, false)
+	registryV2CommitGitFixture(t, f)
+	root, err := filepath.Abs(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Actual Git output on the host, not a fabricated alternative root.
+	top := registryReportGit(t, f.root, "rev-parse", "--show-toplevel")
+	if !registrySyncV2GitTopMatches(root, top) {
+		t.Fatal("actual Git top-level is not the canonical checkout spelling")
+	}
+	g, err := captureRegistrySyncV2GitOwner(t.Context(), f.root, "github")
+	if err != nil || g.root != root || !g.authorityMatches() {
+		t.Fatalf("native Git root capture refused: %v", err)
+	}
+	if !registrySyncV2GitTopMatches(root, []byte(filepath.ToSlash(root)+"\n")) ||
+		!registrySyncV2GitTopMatches(root, []byte(root+"\n")) {
+		t.Fatal("separator-only conversion changed canonical root")
+	}
+	foreign, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registrySyncV2GitTopMatches(root, []byte(filepath.ToSlash(foreign)+"\n")) ||
+		registrySyncV2GitTopMatches(root, []byte(filepath.ToSlash(root)+"/.\n")) ||
+		registrySyncV2GitTopMatches(root, []byte(filepath.ToSlash(root)+"/../"+filepath.Base(root)+"\n")) {
+		t.Fatal("foreign or noncanonical root admitted")
+	}
+	// Preserve case-exact spelling even on a case-insensitive filesystem.
+	if alias := strings.ToUpper(root); alias != root && registrySyncV2GitTopMatches(root, []byte(filepath.ToSlash(alias)+"\n")) {
+		t.Fatal("case alias admitted")
 	}
 }

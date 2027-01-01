@@ -66,9 +66,22 @@ func readPublicTemplateMetadata(ctx context.Context, repo, tag string, tr http.R
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	version := strings.TrimPrefix(tag, "v")
 	role, registered := RegisteredTemplateOwner(repo)
-	if !registered || len(version) > maxTemplateVersionBytes || tag != "v"+version || !stableVersion.MatchString(version) || version == "0.0.0" || tr == nil {
+	if !registered {
+		return out, errPublicMetadata
+	}
+	return readPublicTemplateMetadataForRole(ctx, role, tag, tr)
+}
+
+// This seam is intentionally not exposed by the production public reader.
+// A later trusted catalog owner resolver may pass reviewed declarations here.
+func readPublicTemplateMetadataForRole(ctx context.Context, role TemplateOwnerRole, tag string, tr http.RoundTripper) (out PublicTemplateMetadata, result error) {
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	repo := role.Repository
+	version := strings.TrimPrefix(tag, "v")
+	if ValidateTemplateOwnerRole(role) != nil || len(version) > maxTemplateVersionBytes || tag != "v"+version || !stableVersion.MatchString(version) || version == "0.0.0" || tr == nil {
 		return out, errPublicMetadata
 	}
 	ctx, cancel := context.WithTimeout(ctx, publicMetadataTimeout)
@@ -151,7 +164,7 @@ func readPublicTemplateMetadata(ctx context.Context, repo, tag string, tr http.R
 		return out, errPublicMetadata
 	}
 	out.SourceDigest = digest(out.SourceManifest)
-	if err := ValidateTemplateSourceWithStamp(role.Artifact, repo, version, role.Stamp, out.SourceManifest); err != nil {
+	if err := ValidateTemplateSourceWithPolicy(role.Artifact, repo, version, role.Stamp, role.VersionedPolicy, out.SourceManifest); err != nil {
 		return out, errPublicMetadata
 	}
 	release, err := r.object(prefix + "/releases/tags/" + tag)
@@ -317,6 +330,12 @@ type metadataTreeEntry struct {
 }
 
 func metadataRootManifest(value map[string]any, want string) (string, bool) {
+	return metadataRootTrackedRegular(value, want, "plugin.json")
+}
+
+// Validate an exact tracked regular root file while reconstructing the complete
+// Git tree identity. Callers select fixed contract paths, not arbitrary files.
+func metadataRootTrackedRegular(value map[string]any, want, required string) (string, bool) {
 	if value["sha"] != want || value["truncated"] != false {
 		return "", false
 	}
@@ -348,8 +367,8 @@ func metadataRootManifest(value map[string]any, want string) (string, bool) {
 		default:
 			return "", false
 		}
-		if strings.EqualFold(name, "plugin.json") {
-			if name != "plugin.json" || mode != "100644" || typ != "blob" || blob != "" {
+		if strings.EqualFold(name, required) {
+			if name != required || mode != "100644" || typ != "blob" || blob != "" {
 				return "", false
 			}
 			blob = sha

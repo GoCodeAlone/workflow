@@ -35,13 +35,16 @@ const (
 // immutable tag/release/source and checksum/API metadata. A manifest can also
 // occur in a standalone archive, so a successful Proof is not role authority.
 type TemplateArchive struct {
-	PluginName     string
-	Repository     string // exact GitHub owner/repository
-	Version        string // exact stable M.m.p, not a tag or alias
-	Stamp          TemplateStampMode
-	SourceManifest []byte
-	ArchiveBytes   int64
-	ArchiveSHA256  string // canonical sha256:<lowercase hex>
+	PluginName      string
+	Repository      string // exact GitHub owner/repository
+	Version         string // exact stable M.m.p, not a tag or alias
+	Stamp           TemplateStampMode
+	VersionedPolicy *VersionedTemplatePolicy
+	Platform        TemplatePlatform
+	MemberPolicy    *TemplateMemberPolicy
+	SourceManifest  []byte
+	ArchiveBytes    int64
+	ArchiveSHA256   string // canonical sha256:<lowercase hex>
 }
 
 // Proof identifies the inspected bytes, not a registry authorization receipt.
@@ -135,6 +138,16 @@ func verifyTemplateArchive(ctx context.Context, target TemplateArchive, body io.
 	if err != nil {
 		return Proof{}, err
 	}
+	var members map[string]templateMemberExpectation
+	if target.MemberPolicy != nil {
+		if target.Stamp != TemplateStampGoReleaserVersioned || target.VersionedPolicy == nil {
+			return Proof{}, errors.New("declared member policy requires explicit versioned platform policy")
+		}
+		members, err = expectedTemplateArchiveMembers(target.MemberPolicy, target.VersionedPolicy, target.Platform)
+		if err != nil {
+			return Proof{}, err
+		}
+	}
 	// Snapshot compressed bytes once into verifier-owned bounded memory,
 	// then verify exact length and digest BEFORE inspecting that same image.
 	// The caller must separately bound underlying blocking I/O and validate\n    // final response close (e.g. HTTPS).
@@ -148,7 +161,7 @@ func verifyTemplateArchive(ctx context.Context, target TemplateArchive, body io.
 	if err := ctx.Err(); err != nil {
 		return Proof{}, err
 	}
-	manifest, err := inspectArchive(ctx, compressed, l)
+	manifest, err := inspectArchiveForMembers(ctx, compressed, l, members)
 	if err != nil {
 		return Proof{}, err
 	}
@@ -298,6 +311,9 @@ func projectSource(raw []byte, target TemplateArchive) (map[string]any, error) {
 	source["version"] = target.Version
 	switch target.Stamp {
 	case TemplateStampDirectoryOnly:
+		if target.VersionedPolicy != nil {
+			return nil, errors.New("versioned template policy requires a versioned stamp")
+		}
 		// Preserve the original source template projection exactly.
 	case TemplateStampGoReleaserVersioned:
 		if err := projectVersionedTemplateDownloads(source, target, origin); err != nil {
@@ -345,11 +361,15 @@ func VersionedTemplateArchiveName(pluginName, version, os, arch string) (string,
 }
 
 func projectVersionedTemplateDownloads(source map[string]any, target TemplateArchive, origin string) error {
-	downloads, ok := source["downloads"].([]any)
-	if !ok || len(downloads) != 6 {
-		return errors.New("versioned template requires six platform downloads")
+	platforms, sourceVersion, err := versionedTemplatePlatformSet(target.VersionedPolicy)
+	if err != nil {
+		return err
 	}
-	seen := make(map[string]bool, 6)
+	downloads, ok := source["downloads"].([]any)
+	if !ok || len(downloads) != len(platforms) {
+		return errors.New("versioned template downloads differ from declared platforms")
+	}
+	seen := make(map[TemplatePlatform]bool, len(platforms))
 	for _, raw := range downloads {
 		download, ok := raw.(map[string]any)
 		if !ok {
@@ -357,10 +377,10 @@ func projectVersionedTemplateDownloads(source map[string]any, target TemplateArc
 		}
 		os, _ := download["os"].(string)
 		arch, _ := download["arch"].(string)
-		oldName, ok := VersionedTemplateArchiveName(target.PluginName, "0.0.0", os, arch)
+		oldName, ok := VersionedTemplateArchiveName(target.PluginName, sourceVersion, os, arch)
 		newName, valid := VersionedTemplateArchiveName(target.PluginName, target.Version, os, arch)
-		platform := os + "/" + arch
-		if !ok || !valid || seen[platform] || download["url"] != origin+"/releases/download/v0.0.0/"+oldName {
+		platform := TemplatePlatform{OS: os, Arch: arch}
+		if !ok || !valid || !platforms[platform] || seen[platform] || download["url"] != origin+"/releases/download/v"+sourceVersion+"/"+oldName {
 			return errors.New("versioned template platform or source URL mismatch")
 		}
 		seen[platform] = true
@@ -503,7 +523,10 @@ func strictUSTARHeader(block *[512]byte) bool {
 	return stored == actual
 }
 
-func inspectArchive(ctx context.Context, compressed []byte, l archiveLimits) ([]byte, error) {
+// Only a previously authenticated compressed image is inspected. A declared
+// inventory requires exact regular/directory identity and header mode without
+// extraction, executable parsing, or execution. The nil legacy path is unchanged.
+func inspectArchiveForMembers(ctx context.Context, compressed []byte, l archiveLimits, expectedMembers map[string]templateMemberExpectation) ([]byte, error) {
 	input := bytes.NewReader(compressed) // implements io.ByteReader; no speculative member read
 	gz, err := gzip.NewReader(input)
 	if err != nil {
@@ -547,6 +570,18 @@ func inspectArchive(ctx context.Context, compressed []byte, l archiveLimits) ([]
 		if (directory && header.Size != 0) || !recordEntry(seen, header.Name, directory) {
 			return nil, errors.New("unsafe or duplicate tar member")
 		}
+		if expectedMembers != nil {
+			name := header.Name
+			if directory {
+				name = strings.TrimSuffix(name, "/")
+			}
+			expected, ok := expectedMembers[name]
+			if !ok || expected.member.Directory != directory || expected.member.Mode != header.Mode ||
+				(expected.executable && header.Size <= 0) {
+				return nil, errors.New("archive member differs from declared inventory")
+			}
+			delete(expectedMembers, name)
+		}
 		if header.Name == "plugin.json" {
 			if directory || header.Size <= 0 || header.Size > l.metadata {
 				return nil, errors.New("invalid archive manifest size")
@@ -574,6 +609,9 @@ func inspectArchive(ctx context.Context, compressed []byte, l archiveLimits) ([]
 		if padding >= 18 || err != nil || block != zero {
 			return nil, errors.New("invalid trailing tar padding")
 		}
+	}
+	if len(expectedMembers) != 0 {
+		return nil, errors.New("archive missing declared members")
 	}
 	if lim.N <= 0 || input.Len() != 0 || len(manifest) == 0 {
 		return nil, errors.New("archive expanded limit, trailing gzip, or missing manifest")

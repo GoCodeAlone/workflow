@@ -24,12 +24,24 @@ type registrySyncPublicMetadataRead func(context.Context, string, string) (plugi
 // Two independently fetched views are evidence of observed equality, not an
 // atomic GitHub snapshot or a guarantee of future immutability.
 func registrySyncVerifyPublicTemplateWithReader(ctx context.Context, repo, catalog, tag string, explicitTarget, fix, report, verifyCaps bool, read registrySyncPublicMetadataRead, fetch registrySyncTemplateFetch) (registrySyncPublicTemplateEvidence, error) {
+	if err := ctx.Err(); err != nil {
+		return registrySyncPublicTemplateEvidence{}, err
+	}
+	role, registered := plugincustody.RegisteredTemplateOwner(repo)
+	if !registered || role.Catalog != catalog {
+		return registrySyncPublicTemplateEvidence{}, fmt.Errorf("unsupported registered template owner")
+	}
+	return registrySyncVerifyPublicTemplateWithRole(ctx, role, tag, explicitTarget, fix, report, verifyCaps, read, fetch)
+}
+
+// Private role-aware seam. No new production reader or CLI activation.
+func registrySyncVerifyPublicTemplateWithRole(ctx context.Context, role plugincustody.TemplateOwnerRole, tag string, explicitTarget, fix, report, verifyCaps bool, read registrySyncPublicMetadataRead, fetch registrySyncTemplateFetch) (registrySyncPublicTemplateEvidence, error) {
 	var out registrySyncPublicTemplateEvidence
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	role, registered := plugincustody.RegisteredTemplateOwner(repo)
-	if !registered || role.Catalog != catalog || read == nil || fetch == nil {
+	repo := role.Repository
+	if plugincustody.ValidateTemplateOwnerRole(role) != nil || read == nil || fetch == nil {
 		return out, fmt.Errorf("unsupported public template metadata role")
 	}
 	// Bound the whole operation, not only individual HTTP requests. At most
@@ -69,7 +81,7 @@ func registrySyncVerifyPublicTemplateWithReader(ctx context.Context, repo, catal
 		}
 		return result, nil
 	}
-	evidence, err := registrySyncVerifyTemplateRelease(ctx, repo, catalog, tag, explicitTarget, fix, report, verifyCaps, adapter, fetch)
+	evidence, err := registrySyncVerifyTemplateReleaseForRole(ctx, role, tag, explicitTarget, fix, report, verifyCaps, adapter, fetch)
 	if err != nil {
 		return out, err
 	}

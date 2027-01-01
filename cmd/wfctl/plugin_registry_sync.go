@@ -39,7 +39,47 @@ import (
 //  8. (--verify-capabilities) Downloads release tarball + spawns binary;
 //     reuses wfctl plugin verify-capabilities to diff runtime GetManifest
 //     against the registry manifest.
+//
+// Scan explicitly declared intent before Go's flag parser can stop at a
+// positional argument or the option terminator. A declared intent must never
+// fall through to the historical default, core, readme, or V2 paths.
+func registrySyncDeclaredTemplateIntent(args []string) (bool, error) {
+	count := 0
+	valid := true
+	conflict := false
+	for _, arg := range args {
+		if arg == "--" {
+			conflict = true
+		}
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name, value, assigned := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		switch name {
+		case "template-source-v3":
+			count++
+			if arg != "-"+name && arg != "--"+name &&
+				(!assigned || value != "true" || (arg != "-"+name+"=true" && arg != "--"+name+"=true")) {
+				valid = false
+			}
+		case "template-source-v2":
+			conflict = true
+		}
+	}
+	if count == 0 {
+		return false, nil
+	}
+	if count != 1 || !valid || conflict || len(args) == 0 || !strings.HasPrefix(args[0], "-") {
+		return true, fmt.Errorf("invalid --template-source-v3 intent")
+	}
+	return true, nil
+}
+
 func runPluginRegistrySync(args []string) error {
+	declaredIntent, err := registrySyncDeclaredTemplateIntent(args)
+	if err != nil {
+		return err
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "core":
@@ -57,6 +97,7 @@ func runPluginRegistrySync(args []string) error {
 	targetVersion := fs.String("target-version", "", "Exact stable plugin version (including an older version for rollback)")
 	report := fs.String("report", "", "Write a canonical registry-sync-operation report (requires --plugin and --fix)")
 	templateV2 := fs.Bool("template-source-v2", false, "Verify the selected public release-stamped template and emit a v2 custody report")
+	templateV3 := fs.Bool("template-source-v3", false, "Verify a signed Registry-declared public release template and emit a fresh v3 custody report")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: wfctl plugin registry-sync [options]
        wfctl plugin registry-sync core [options]
@@ -80,6 +121,9 @@ Options:
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if declaredIntent && (!*templateV3 || fs.NArg() != 0) {
+		return fmt.Errorf("invalid --template-source-v3 intent")
+	}
 	var exactTarget, reportRequested bool
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "target-version" {
@@ -89,6 +133,16 @@ Options:
 			reportRequested = true
 		}
 	})
+	if *templateV3 {
+		if *templateV2 || fs.NArg() != 0 || !exactTarget || !reportRequested || !*fix || *verifyCaps || *report == "" || !validRegistryReportPlugin(*pluginFilter) {
+			return fmt.Errorf("--template-source-v3 requires exact target, declared catalog, --fix, fresh external --report and no capability execution")
+		}
+		tag, err := registrySyncStableTag(*targetVersion)
+		if err != nil {
+			return err
+		}
+		return runRegistrySyncTemplateV3(*registryDir, *pluginFilter, tag, *report)
+	}
 	if *templateV2 {
 		_, registered := plugincustody.RegisteredTemplateOwnerForCatalog(*pluginFilter)
 		if fs.NArg() != 0 || !exactTarget || !reportRequested || !*fix || *verifyCaps || *report == "" || !registered {

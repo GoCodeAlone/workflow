@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/GoCodeAlone/workflow/internal/plugincustody"
 )
 
 // B2b binds the trusted, clean, single-owner checkout to actual raw Git
@@ -172,6 +174,13 @@ func (g *registrySyncV2GitOwner) authorityMatches() bool {
 	return err == nil && registrySyncV2SameFile(idx, g.index)
 }
 
+// Git can emit slash-separated paths even when the host's canonical
+// filesystem spelling uses another separator. Convert only that separator;
+// do not clean, resolve aliases, or fold case in an untrusted Git response.
+func registrySyncV2GitTopMatches(root string, top []byte) bool {
+	return filepath.FromSlash(strings.TrimSpace(string(top))) == root
+}
+
 func captureRegistrySyncV2GitOwner(ctx context.Context, root, plugin string) (*registrySyncV2GitOwner, error) {
 	if !validRegistryReportPlugin(plugin) {
 		return nil, fmt.Errorf("invalid v2 Git catalog")
@@ -238,7 +247,7 @@ func captureRegistrySyncV2GitOwner(ctx context.Context, root, plugin string) (*r
 		}
 	}
 	top, err := g.command(ctx, nil, nil, "rev-parse", "--show-toplevel")
-	if err != nil || strings.TrimSpace(string(top)) != g.root {
+	if err != nil || !registrySyncV2GitTopMatches(g.root, top) {
 		return nil, fmt.Errorf("v2 Git checkout root mismatch")
 	}
 	format, err := g.command(ctx, nil, nil, "rev-parse", "--show-object-format")
@@ -561,4 +570,36 @@ func (g *registrySyncV2GitOwner) observe(ctx context.Context, stages []registryS
 		return registrySyncV2GitState{}, fmt.Errorf("v2 Git authority changed after tree observation")
 	}
 	return registrySyncV2GitState{Head: g.head, IndexDigest: g.indexDigest, Tree: plan.ResultTree}, nil
+}
+
+// captureTemplatePolicyBase uses the same trusted raw checkout and tracked
+// object observation as V2, with a fixed ordinary root policy path. Owned
+// staged files are permitted only through the existing exact stage census.
+func (g *registrySyncV2GitOwner) captureTemplatePolicyBase(ctx context.Context, stages []registrySyncV2Staged) (plugincustody.RegistryTemplateLocalBase, error) {
+	var out plugincustody.RegistryTemplateLocalBase
+	tracked, ok := g.tracked[plugincustody.RegistryTemplatePolicyPath]
+	if !ok || tracked.mode != "100644" {
+		return out, fmt.Errorf("declared template policy must be a tracked regular root file")
+	}
+	state, err := g.observe(ctx, stages)
+	if err != nil || state.Head != g.head || state.Tree != g.headTree || state.IndexDigest != g.indexDigest {
+		return out, fmt.Errorf("declared template policy requires exact clean captured Git base")
+	}
+	policyPath := filepath.Join(g.root, plugincustody.RegistryTemplatePolicyPath)
+	if _, err := registrySyncV2CaptureDirs(policyPath); err != nil {
+		return out, err
+	}
+	policy, err := registrySyncV2ReadFile(policyPath, false)
+	if err != nil || registrySyncV2GitRawSHA(policy.data) != tracked.sha {
+		return out, fmt.Errorf("declared template policy differs from tracked blob")
+	}
+	state, err = g.observe(ctx, stages)
+	if err != nil || state.Head != g.head || state.Tree != g.headTree || state.IndexDigest != g.indexDigest {
+		return out, fmt.Errorf("declared template policy Git authority changed")
+	}
+	again, err := registrySyncV2ReadFile(policyPath, false)
+	if err != nil || !registrySyncV2SameFile(again, policy) {
+		return out, fmt.Errorf("declared template policy file changed")
+	}
+	return plugincustody.RegistryTemplateLocalBase{Commit: g.head, Tree: g.headTree, PolicyBlob: tracked.sha, PolicyBytes: bytes.Clone(policy.data)}, nil
 }
