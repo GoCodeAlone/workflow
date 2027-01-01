@@ -160,7 +160,8 @@ func parseRegistryTemplateOwnerPolicy(raw []byte) (registryTemplatePolicyWire, e
 	publishers := map[string]registryTemplateRoleWire{}
 	publisherIDs := map[string]string{}
 	prior := ""
-	for _, r := range wire.Roles {
+	for i := range wire.Roles {
+		r := &wire.Roles[i]
 		if _, err := r.typedRole(); err != nil {
 			return registryTemplatePolicyWire{}, invalid
 		}
@@ -178,7 +179,7 @@ func parseRegistryTemplateOwnerPolicy(raw []byte) (registryTemplatePolicyWire, e
 			return registryTemplatePolicyWire{}, invalid
 		}
 		prior = r.Catalog
-		catalogs[catalog], artifacts[artifact], publishers[repo], publisherIDs[r.PublisherRepositoryID] = true, true, r, r.PublisherRepository
+		catalogs[catalog], artifacts[artifact], publishers[repo], publisherIDs[r.PublisherRepositoryID] = true, true, *r, r.PublisherRepository
 	}
 	return wire, nil
 }
@@ -230,7 +231,8 @@ func bindRegistryTemplatePolicyCandidate(observation registryTemplatePolicyObser
 	if err != nil || policy.Registry != observation.Registry {
 		return out, invalid
 	}
-	for _, declaration := range policy.Roles {
+	for i := range policy.Roles {
+		declaration := &policy.Roles[i]
 		if declaration.Catalog != catalog {
 			continue
 		}
@@ -238,7 +240,7 @@ func bindRegistryTemplatePolicyCandidate(observation registryTemplatePolicyObser
 		if err != nil {
 			return out, invalid
 		}
-		canonical, err := canonicalRegistryTemplatePolicyValue(declaration)
+		canonical, err := canonicalRegistryTemplatePolicyValue(*declaration)
 		if err != nil {
 			return out, invalid
 		}

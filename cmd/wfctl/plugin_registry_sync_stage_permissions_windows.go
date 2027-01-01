@@ -138,17 +138,18 @@ func registrySyncV2PrivateStage(f *os.File) bool {
 		if !sid.IsValid() || uint32(ace.Header.AceSize) < 8+windows.GetLengthSid(sid) {
 			return false
 		}
-		if sid.Equals(owner) {
+		switch {
+		case sid.Equals(owner):
 			if seenOwner {
 				return false
 			}
 			seenOwner = true
-		} else if sid.IsWellKnown(windows.WinLocalSystemSid) {
+		case sid.IsWellKnown(windows.WinLocalSystemSid):
 			if seenSystem {
 				return false
 			}
 			seenSystem = true
-		} else {
+		default:
 			return false
 		}
 	}

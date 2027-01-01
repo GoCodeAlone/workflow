@@ -58,8 +58,8 @@ func registrySyncDeclaredTemplateIntent(args []string) (bool, error) {
 		switch name {
 		case "template-source-v3":
 			count++
-			if !(arg == "-"+name || arg == "--"+name ||
-				(assigned && value == "true" && (arg == "-"+name+"=true" || arg == "--"+name+"=true"))) {
+			if arg != "-"+name && arg != "--"+name &&
+				(!assigned || value != "true" || (arg != "-"+name+"=true" && arg != "--"+name+"=true")) {
 				valid = false
 			}
 		case "template-source-v2":
