@@ -184,7 +184,7 @@ func buildResources(opts DeploymentOpts) corev1.ResourceRequirements {
 	memLimitParsed := resource.MustParse(memLimit)
 	memReqParsed := reqs.Requests[corev1.ResourceMemory]
 	if memReqParsed.Cmp(memLimitParsed) > 0 {
-		memLimitParsed = memReqParsed.DeepCopy()
+		memLimitParsed = memReqParsed
 	}
 	reqs.Limits[corev1.ResourceMemory] = memLimitParsed
 	return reqs
