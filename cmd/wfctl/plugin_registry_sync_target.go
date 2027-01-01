@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GoCodeAlone/workflow/internal/plugincustody"
 	"golang.org/x/mod/semver"
 )
 
@@ -335,13 +336,22 @@ func registrySyncTargetManifest(manifest map[string]any, snapshot *registrySyncR
 // The legacy caller above enforces its exact source-version gate. The v2 caller
 // may use this projection only after proof of the exact release-stamped template.
 func registrySyncProjectTargetManifest(manifest map[string]any, snapshot *registrySyncReleaseSnapshot, pluginJSON map[string]any, target string, before []byte) ([]byte, error) {
+	return registrySyncProjectTargetManifestWithProfile(manifest, snapshot, pluginJSON, target, before, "")
+}
+
+func registrySyncProjectTargetManifestWithProfile(manifest map[string]any, snapshot *registrySyncReleaseSnapshot, pluginJSON map[string]any, target string, before []byte, profile string) ([]byte, error) {
+	if profile != "" && profile != plugincustody.PrivatePublicSourceCatalogProfile {
+		return nil, fmt.Errorf("unsupported template catalog profile")
+	}
 	manifest["version"] = target
 	downloads := make([]any, 0, len(snapshot.Downloads))
 	for _, asset := range snapshot.Downloads {
 		downloads = append(downloads, map[string]any{"os": asset.OS, "arch": asset.Arch, "url": asset.URL, "sha256": asset.SHA256})
 	}
 	manifest["downloads"] = downloads
-	syncManifestMetadataFromPluginJSON(manifest, pluginJSON)
+	if profile == "" {
+		syncManifestMetadataFromPluginJSON(manifest, pluginJSON)
+	}
 	after, err := json.Marshal(manifest)
 	if err != nil {
 		return nil, err

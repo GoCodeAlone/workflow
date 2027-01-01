@@ -21,6 +21,15 @@ import (
 	"unicode/utf8"
 )
 
+// TemplateStampMode is selected by the registered release owner. The zero
+// value preserves the original directory-only stamp contract.
+type TemplateStampMode uint8
+
+const (
+	TemplateStampDirectoryOnly TemplateStampMode = iota
+	TemplateStampGoReleaserVersioned
+)
+
 // TemplateArchive binds bytes to previously resolved exact source and asset
 // identities. Callers must independently establish the full-plugin role,
 // immutable tag/release/source and checksum/API metadata. A manifest can also
@@ -29,6 +38,7 @@ type TemplateArchive struct {
 	PluginName     string
 	Repository     string // exact GitHub owner/repository
 	Version        string // exact stable M.m.p, not a tag or alias
+	Stamp          TemplateStampMode
 	SourceManifest []byte
 	ArchiveBytes   int64
 	ArchiveSHA256  string // canonical sha256:<lowercase hex>
@@ -286,6 +296,17 @@ func projectSource(raw []byte, target TemplateArchive) (map[string]any, error) {
 		}
 	}
 	source["version"] = target.Version
+	switch target.Stamp {
+	case TemplateStampDirectoryOnly:
+		// Preserve the original source template projection exactly.
+	case TemplateStampGoReleaserVersioned:
+		if err := projectVersionedTemplateDownloads(source, target, origin); err != nil {
+			return nil, err
+		}
+		return source, nil
+	default:
+		return nil, errors.New("unknown template stamp mode")
+	}
 	if rawDownloads, exists := source["downloads"]; exists {
 		downloads, ok := rawDownloads.([]any)
 		if !ok {
@@ -310,6 +331,42 @@ func projectSource(raw []byte, target TemplateArchive) (map[string]any, error) {
 		}
 	}
 	return source, nil
+}
+
+// VersionedTemplateArchiveName defines the closed GoReleaser full-plugin
+// archive name. It is not a repository or release-role authorization.
+func VersionedTemplateArchiveName(pluginName, version, os, arch string) (string, bool) {
+	if !repoPart.MatchString(pluginName) || pluginName == "." || pluginName == ".." ||
+		len(pluginName) > maxTemplatePluginNameBytes || len(version) > maxTemplateVersionBytes || !stableVersion.MatchString(version) ||
+		(os != "linux" && os != "darwin" && os != "windows") || (arch != "amd64" && arch != "arm64") {
+		return "", false
+	}
+	return pluginName + "_" + version + "_" + os + "_" + arch + ".tar.gz", true
+}
+
+func projectVersionedTemplateDownloads(source map[string]any, target TemplateArchive, origin string) error {
+	downloads, ok := source["downloads"].([]any)
+	if !ok || len(downloads) != 6 {
+		return errors.New("versioned template requires six platform downloads")
+	}
+	seen := make(map[string]bool, 6)
+	for _, raw := range downloads {
+		download, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("invalid versioned template download")
+		}
+		os, _ := download["os"].(string)
+		arch, _ := download["arch"].(string)
+		oldName, ok := VersionedTemplateArchiveName(target.PluginName, "0.0.0", os, arch)
+		newName, valid := VersionedTemplateArchiveName(target.PluginName, target.Version, os, arch)
+		platform := os + "/" + arch
+		if !ok || !valid || seen[platform] || download["url"] != origin+"/releases/download/v0.0.0/"+oldName {
+			return errors.New("versioned template platform or source URL mismatch")
+		}
+		seen[platform] = true
+		download["url"] = origin + "/releases/download/v" + target.Version + "/" + newName
+	}
+	return nil
 }
 
 type observedEntry struct {

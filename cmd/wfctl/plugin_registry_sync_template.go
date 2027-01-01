@@ -48,9 +48,36 @@ func registrySyncTemplateAsset(repo, tag string, asset githubReleaseAsset) plugi
 	return plugincustody.PublicReleaseAsset{Repository: repo, Version: strings.TrimPrefix(tag, "v"), Name: asset.Name, URL: asset.BrowserDownloadURL, Size: asset.Size, SHA256: asset.Digest}
 }
 
-func registrySyncTemplateMetadataSnapshot(ctx context.Context, repo, tag string, role registrySyncCatalogRole, read registrySyncTemplateRead, fetch registrySyncTemplateFetch) (registrySyncReleaseSnapshot, error) {
+func registrySyncTemplateDownloads(role plugincustody.TemplateOwnerRole, version string, assets []releaseAsset) ([]releaseAsset, error) {
+	if role.Stamp == plugincustody.TemplateStampDirectoryOnly {
+		return registrySyncRole(role.Repository, role.Catalog).selectDownloads(assets)
+	}
+	if role.Stamp != plugincustody.TemplateStampGoReleaserVersioned {
+		return nil, fmt.Errorf("unsupported template stamp")
+	}
+	var selected []releaseAsset
+	seen := map[string]bool{}
+	for _, asset := range assets {
+		name, ok := plugincustody.VersionedTemplateArchiveName(role.Artifact, version, asset.OS, asset.Arch)
+		if !ok || name != asset.Name {
+			continue
+		}
+		platform := asset.OS + "/" + asset.Arch
+		if seen[platform] {
+			return nil, fmt.Errorf("duplicate versioned plugin platform")
+		}
+		seen[platform] = true
+		selected = append(selected, asset)
+	}
+	if len(selected) != 6 {
+		return nil, fmt.Errorf("incomplete versioned plugin archives")
+	}
+	return selected, nil
+}
+
+func registrySyncTemplateMetadataSnapshot(ctx context.Context, repo, tag string, role plugincustody.TemplateOwnerRole, read registrySyncTemplateRead, fetch registrySyncTemplateFetch) (registrySyncReleaseSnapshot, error) {
 	var out registrySyncReleaseSnapshot
-	in, err := read(ctx, repo, tag, role.metadataFile)
+	in, err := read(ctx, repo, tag, "plugin.json")
 	if err != nil {
 		return out, fmt.Errorf("read template release metadata: %w", err)
 	}
@@ -71,7 +98,7 @@ func registrySyncTemplateMetadataSnapshot(ctx context.Context, repo, tag string,
 	if in.TagObjects[len(in.TagObjects)-1].SHA != in.SourceSHA {
 		return out, fmt.Errorf("template source/tag mismatch")
 	}
-	if err := plugincustody.ValidateTemplateSource(role.artifact, repo, strings.TrimPrefix(tag, "v"), in.SourceManifest); err != nil {
+	if err := plugincustody.ValidateTemplateSourceWithStamp(role.Artifact, repo, strings.TrimPrefix(tag, "v"), role.Stamp, in.SourceManifest); err != nil {
 		return out, err
 	}
 	r.Assets = slices.Clone(r.Assets)
@@ -99,7 +126,7 @@ func registrySyncTemplateMetadataSnapshot(ctx context.Context, repo, tag string,
 		return registrySyncReleaseSnapshot{}, fmt.Errorf("template checksum asset lacks exact digest or size")
 	}
 	// Select the positively identified full-plugin role before downloading.
-	selected, err := role.selectDownloads(downloads)
+	selected, err := registrySyncTemplateDownloads(role, strings.TrimPrefix(tag, "v"), downloads)
 	if err != nil || len(selected) != 6 {
 		return registrySyncReleaseSnapshot{}, fmt.Errorf("template full plugin requires six platform archives")
 	}
@@ -156,9 +183,9 @@ func registrySyncVerifyTemplateRelease(ctx context.Context, repo, catalog, tag s
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	role := registrySyncRole(repo, catalog)
+	role, registered := plugincustody.RegisteredTemplateOwner(repo)
 	stable, err := registrySyncStableTag(tag)
-	if err != nil || stable != tag || !explicitTarget || !fix || !report || verifyCaps || role.artifact == "" || role.metadataFile != "plugin.json" || len(role.platformOS) != 3 || read == nil || fetch == nil {
+	if err != nil || stable != tag || !explicitTarget || !fix || !report || verifyCaps || !registered || role.Catalog != catalog || read == nil || fetch == nil {
 		return out, fmt.Errorf("template sync requires explicit exact target, fix and report, selected full plugin role, and no capability execution")
 	}
 	first, err := registrySyncTemplateMetadataSnapshot(ctx, repo, tag, role, read, fetch)
@@ -179,7 +206,7 @@ func registrySyncVerifyTemplateRelease(ctx context.Context, repo, catalog, tag s
 		if err != nil {
 			return out, err
 		}
-		proof, err := plugincustody.VerifyTemplateArchive(ctx, plugincustody.TemplateArchive{PluginName: role.artifact, Repository: repo, Version: strings.TrimPrefix(tag, "v"), SourceManifest: first.PluginJSON, ArchiveBytes: api.Size, ArchiveSHA256: api.Digest}, bytes.NewReader(raw))
+		proof, err := plugincustody.VerifyTemplateArchive(ctx, plugincustody.TemplateArchive{PluginName: role.Artifact, Repository: repo, Version: strings.TrimPrefix(tag, "v"), Stamp: role.Stamp, SourceManifest: first.PluginJSON, ArchiveBytes: api.Size, ArchiveSHA256: api.Digest}, bytes.NewReader(raw))
 		if err != nil {
 			return out, fmt.Errorf("verify selected full archive %s: %w", asset.Name, err)
 		}
@@ -203,5 +230,5 @@ func registrySyncVerifyTemplateRelease(ctx context.Context, repo, catalog, tag s
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	return registrySyncTemplateEvidence{Snapshot: first, Artifact: role.artifact, MetadataFile: role.metadataFile, Selected: proofs}, nil
+	return registrySyncTemplateEvidence{Snapshot: first, Artifact: role.Artifact, MetadataFile: "plugin.json", Selected: proofs}, nil
 }

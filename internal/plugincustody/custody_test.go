@@ -409,3 +409,52 @@ func TestTemplateArchiveIndependentLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestVersionedTemplateArchiveExactStamp(t *testing.T) {
+	const name = "workflow-plugin-fixture"
+	const origin = "https://github.com/example/" + name
+	manifest := func(version, directoryVersion, filenameVersion string) string {
+		downloads := []string{}
+		for _, os := range []string{"linux", "darwin", "windows"} {
+			for _, arch := range []string{"amd64", "arm64"} {
+				downloads = append(downloads, fmt.Sprintf(`{"os":%q,"arch":%q,"url":%q}`,
+					os, arch, origin+"/releases/download/v"+directoryVersion+"/"+name+"_"+filenameVersion+"_"+os+"_"+arch+".tar.gz"))
+			}
+		}
+		return fmt.Sprintf(`{"name":%q,"version":%q,"repository":%q,"private":true,"license":"Proprietary","downloads":[%s]}`,
+			name, version, origin, strings.Join(downloads, ","))
+	}
+	source := manifest("0.0.0", "0.0.0", "0.0.0")
+	stamped := manifest("1.2.3", "1.2.3", "1.2.3")
+	for _, tc := range []struct {
+		name, source, stamped string
+		mode                  TemplateStampMode
+		ok                    bool
+	}{
+		{"exact", source, stamped, TemplateStampGoReleaserVersioned, true},
+		{"directory_only", source, manifest("1.2.3", "1.2.3", "0.0.0"), TemplateStampGoReleaserVersioned, false},
+		{"filename_only", source, manifest("1.2.3", "0.0.0", "1.2.3"), TemplateStampGoReleaserVersioned, false},
+		{"legacy_contract", source, stamped, TemplateStampDirectoryOnly, false},
+		{"unknown_contract", source, stamped, TemplateStampMode(99), false},
+		{"foreign_source", strings.Replace(source, origin+"/releases", "https://github.com/foreign/fixture/releases", 1), stamped, TemplateStampGoReleaserVersioned, false},
+		{"wrong_source_basename", strings.Replace(source, name+"_0.0.0_linux_amd64", "foreign_0.0.0_linux_amd64", 1), stamped, TemplateStampGoReleaserVersioned, false},
+		{"duplicate_platform", strings.Replace(source, `"arch":"arm64"`, `"arch":"amd64"`, 1), stamped, TemplateStampGoReleaserVersioned, false},
+		{"private_drift", source, strings.Replace(stamped, `"private":true`, `"private":false`, 1), TemplateStampGoReleaserVersioned, false},
+		{"license_drift", source, strings.Replace(stamped, "Proprietary", "MIT", 1), TemplateStampGoReleaserVersioned, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := fixtureManifestArchive(t, tc.stamped)
+			target := fixtureTarget(archive)
+			target.SourceManifest = []byte(tc.source)
+			target.Stamp = tc.mode
+			proof, err := VerifyTemplateArchive(t.Context(), target, bytes.NewReader(archive))
+			if tc.ok {
+				if err != nil || proof.ManifestSHA256 != digest([]byte(stamped)) || proof.SourceSHA256 != digest([]byte(source)) || proof.ArchiveSHA256 != digest(archive) {
+					t.Fatalf("versioned template proof invalid: %+v %v", proof, err)
+				}
+			} else if err == nil || proof != (Proof{}) {
+				t.Fatalf("invalid versioned template admitted: %+v %v", proof, err)
+			}
+		})
+	}
+}

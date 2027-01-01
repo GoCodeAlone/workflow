@@ -11,7 +11,7 @@ import (
 
 // Inert assembly adapter. No CLI registration, registry mutation,
 // report publishing, or invocation authorization is provided by this phase.
-// The first eligible role is the existing full GitHub provider plugin only.
+// Eligible full plugin roles are the explicitly registered public sources.
 type registrySyncPublicTemplateEvidence struct {
 	Evidence                       registrySyncTemplateEvidence
 	TreeSHA, BlobSHA, SourceDigest string
@@ -28,7 +28,8 @@ func registrySyncVerifyPublicTemplateWithReader(ctx context.Context, repo, catal
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if repo != "GoCodeAlone/workflow-plugin-github" || catalog != "github" || read == nil || fetch == nil {
+	role, registered := plugincustody.RegisteredTemplateOwner(repo)
+	if !registered || role.Catalog != catalog || read == nil || fetch == nil {
 		return out, fmt.Errorf("unsupported public template metadata role")
 	}
 	// Bound the whole operation, not only individual HTTP requests. At most
