@@ -79,17 +79,10 @@ func (d *DOProvider) Push(ctx registry.Context, cfg registry.ProviderConfig, ima
 // shares its existing Docker transport, with explicit local custody and no
 // implicit login, fallback, tag rewrite or retry.
 func (d *DOProvider) PushGuarded(ctx registry.Context, cfg registry.ProviderConfig, req registry.GuardedPushRequest) (registry.GuardedPushReceipt, error) {
-	path := cfg.Registry.Path
+	if err := d.ValidateGuardedPush(cfg, req); err != nil {
+		return registry.GuardedPushReceipt{}, err
+	}
 	const host = "registry.digitalocean.com"
-	name, ok := strings.CutPrefix(path, host+"/")
-	if !ok || !doGuardedRegistryName.MatchString(name) || cfg.Registry.Auth != nil {
-		return registry.GuardedPushReceipt{}, registry.NewGuardedPushFailure("invocation", "invalid_job", false)
-	}
-	rest, ok := strings.CutPrefix(req.ImageRef, path+"/")
-	repo, tag, tagged := strings.Cut(rest, ":")
-	if !ok || !tagged || len(repo) > 255 || !doGuardedRepository.MatchString(repo) || !doGuardedTag.MatchString(tag) {
-		return registry.GuardedPushReceipt{}, registry.NewGuardedPushFailure("invocation", "invalid_job", false)
-	}
 	receipt, err := registry.RunGuardedDockerPush(ctx, req, host)
 	if err != nil {
 		return registry.GuardedPushReceipt{}, err
@@ -98,13 +91,33 @@ func (d *DOProvider) PushGuarded(ctx registry.Context, cfg registry.ProviderConf
 	return receipt, nil
 }
 
+// ValidateGuardedPush checks the same exact owner destination without effects.
+// The transport still independently checks daemon/config/image custody at push.
+func (d *DOProvider) ValidateGuardedPush(cfg registry.ProviderConfig, req registry.GuardedPushRequest) error {
+	path := cfg.Registry.Path
+	const host = "registry.digitalocean.com"
+	name, ok := strings.CutPrefix(path, host+"/")
+	if !ok || !doGuardedRegistryName.MatchString(name) || cfg.Registry.Auth != nil {
+		return registry.NewGuardedPushFailure("invocation", "invalid_job", false)
+	}
+	rest, ok := strings.CutPrefix(req.ImageRef, path+"/")
+	repo, tag, tagged := strings.Cut(rest, ":")
+	if !ok || !tagged || len(repo) > 255 || !doGuardedRepository.MatchString(repo) || !doGuardedTag.MatchString(tag) {
+		return registry.NewGuardedPushFailure("invocation", "invalid_job", false)
+	}
+	if !registry.ValidGuardedPushRequest(req) {
+		return registry.NewGuardedPushFailure("invocation", "invalid_arguments", false)
+	}
+	return nil
+}
+
 var (
 	doGuardedRegistryName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 	doGuardedRepository   = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`)
 	doGuardedTag          = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 )
 
-var _ registry.GuardedPushProvider = (*DOProvider)(nil)
+var _ registry.GuardedPushPreflightProvider = (*DOProvider)(nil)
 
 // Prune fails closed until repository-scoped retention can protect deployed and
 // rollback digests and require approval of each irreversible deletion.
