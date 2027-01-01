@@ -189,9 +189,10 @@ func validEndpointTLS(host string, port uint16, cfg *tls.Config, mode string) bo
 	if network == "unix" || cfg == nil {
 		return false
 	}
-	// pgx implements verify-ca by explicit peer certificate chain verification
-	// and intentionally skips hostname verification. verify-full must verify
-	// hostname; stronger driver behavior is accepted for verify-ca.
+	// pgx implements verify-ca with explicit peer certificate verification,
+	// including hostname verification when it uses the system roots.
+	// verify-full must verify hostname; stronger driver behavior is accepted
+	// for verify-ca.
 	full := !cfg.InsecureSkipVerify && cfg.ServerName == host && host != ""
 	switch mode {
 	case "require":

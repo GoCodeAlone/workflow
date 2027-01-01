@@ -33,6 +33,14 @@ Configs that still reference the legacy types now fail to load with an actionabl
 
 ### Changed
 
+- Upgrade PostgreSQL pgx from v5.10.0 to v5.14.1 for upstream security fixes.
+  pgx now supports PostgreSQL 15 and newer; Workflow's native PostgreSQL CI
+  targets 16. Upgrade PostgreSQL 14 deployments before adopting this release.
+  `verify-ca` without an explicitly configured root CA now also verifies the
+  host name. Downstream implementations or mocks of pgx `Rows` and
+  `BatchResults` should account for their new interface methods. See the
+  [PostgreSQL deployment guidance](docs/DEPLOYMENT_GUIDE.md#postgresql-production).
+
 - Upgrade the SQLite driver from `modernc.org/sqlite` v1.53.0 to v1.64.0.
   Previously ignored shorthand DSN settings now take effect, including WAL
   and busy timeout; lock-blocked terminal calls honor cancellation, and empty

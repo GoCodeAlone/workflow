@@ -425,6 +425,11 @@ SQLite does not support multiple writers. Do not run multiple replicas with SQLi
 
 ### PostgreSQL (Production)
 
+The pgx driver now follows the upstream PostgreSQL 15-or-newer support floor
+(pgx v5.14.1). Workflow's native PostgreSQL integration CI targets PostgreSQL
+16; that job does not qualify every other supported major. Deployments still
+on PostgreSQL 14 should upgrade their database before adopting this release.
+
 ```yaml
 modules:
   - name: my-database
@@ -455,6 +460,11 @@ DSNs, configure TLS directly in the DSN/registered config rather than passing
 a separate secure overlay. The legacy empty/`disable` TLS mode does not alter
 DSN TLS settings. This is a compatibility correction for configurations whose
 supplied TLS/limits were previously ignored or ambiguous.
+
+With pgx v5.14.1, `verify-ca` without an explicitly configured root CA also
+verifies the server host name. A deployment that intentionally relies on
+certificate-chain-only verification must configure its intended root CA; do
+not weaken TLS to work around host name validation.
 
 Go plugins can use [the shared SQL pool and outcome policy](../pkg/sqlpool/README.md)
 without importing Workflow's engine. Pool ownership is per process; budget
