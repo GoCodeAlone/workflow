@@ -51,8 +51,8 @@ const publicMetadataTimeout = 45 * time.Second
 
 var errPublicMetadata = errors.New("invalid or unavailable public template metadata")
 
-// ReadPublicTemplateMetadata is deliberately fixed to the approved GitHub full
-// plugin role. Only an exact stable tag is accepted; callers cannot supply an
+// ReadPublicTemplateMetadata is deliberately fixed to registered public source
+// full plugin roles. Only an exact stable tag is accepted; callers cannot supply an
 // API base URL, transport, credentials, metadata filename, or arbitrary path.
 // Trusted system DNS/CA premise is the same as FetchPublicReleaseAsset.
 func ReadPublicTemplateMetadata(ctx context.Context, repo, tag string) (PublicTemplateMetadata, error) {
@@ -68,7 +68,8 @@ func readPublicTemplateMetadata(ctx context.Context, repo, tag string, tr http.R
 		return out, err
 	}
 	version := strings.TrimPrefix(tag, "v")
-	if repo != publicTemplateRepository || len(version) > maxTemplateVersionBytes || tag != "v"+version || !stableVersion.MatchString(version) || version == "0.0.0" || tr == nil {
+	role, registered := RegisteredTemplateOwner(repo)
+	if !registered || len(version) > maxTemplateVersionBytes || tag != "v"+version || !stableVersion.MatchString(version) || version == "0.0.0" || tr == nil {
 		return out, errPublicMetadata
 	}
 	ctx, cancel := context.WithTimeout(ctx, publicMetadataTimeout)
@@ -151,7 +152,7 @@ func readPublicTemplateMetadata(ctx context.Context, repo, tag string, tr http.R
 		return out, errPublicMetadata
 	}
 	out.SourceDigest = digest(out.SourceManifest)
-	if err := ValidateTemplateSource("workflow-plugin-github", repo, version, out.SourceManifest); err != nil {
+	if err := ValidateTemplateSourceWithStamp(role.Artifact, repo, version, role.Stamp, out.SourceManifest); err != nil {
 		return out, errPublicMetadata
 	}
 	release, err := r.object(prefix + "/releases/tags/" + tag)

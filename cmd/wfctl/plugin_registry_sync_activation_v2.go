@@ -22,9 +22,10 @@ func runRegistrySyncTemplateV2(root, catalog, tag, report string) error {
 // Only the read-only transport is injectable; the real Git/file custody and
 // prospective tree/receipt checks remain in the exercised path.
 func registrySyncApplyTemplateV2(ctx context.Context, root, catalog, tag, report string, read registrySyncPublicMetadataRead, fetch registrySyncTemplateFetch) error {
-	const repo = "GoCodeAlone/workflow-plugin-github"
+	role, registered := plugincustody.RegisteredTemplateOwnerForCatalog(catalog)
+	repo := role.Repository
 	stable, err := registrySyncStableTag(tag)
-	if err != nil || tag != stable || tag == "v0.0.0" || catalog != "github" || report == "" || read == nil || fetch == nil {
+	if err != nil || tag != stable || tag == "v0.0.0" || !registered || report == "" || read == nil || fetch == nil {
 		return fmt.Errorf("invalid exact public template operation")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
@@ -38,7 +39,7 @@ func registrySyncApplyTemplateV2(ctx context.Context, root, catalog, tag, report
 		return err
 	}
 	manifest, err := plugincustody.DecodeRegistryManifest(c.manifest.data)
-	if err != nil || !registrySyncV2ManifestIdentityKeys(manifest) {
+	if err != nil || !registrySyncV2ManifestIdentityKeysForProfile(manifest, role.CatalogProfile) {
 		return fmt.Errorf("invalid registry v2 local manifest")
 	}
 	origin := "https://github.com/" + repo
@@ -73,12 +74,18 @@ func registrySyncApplyTemplateV2(ctx context.Context, root, catalog, tag, report
 	if pluginJSON["version"] != "0.0.0" || observed.SourceDigest != "sha256:"+registrySyncSHA256(s.PluginJSON) {
 		return fmt.Errorf("registry v2 template source mismatch")
 	}
+	if role.CatalogProfile == plugincustody.PrivatePublicSourceCatalogProfile {
+		license, ok := manifest["license"].(string)
+		if !ok || license == "" || pluginJSON["private"] != true || pluginJSON["license"] != license {
+			return fmt.Errorf("registry v2 private source metadata mismatch")
+		}
+	}
 	before, err := json.Marshal(manifest)
 	if err != nil {
 		return err
 	}
 	target := strings.TrimPrefix(tag, "v")
-	after, err := registrySyncProjectTargetManifest(manifest, &s, pluginJSON, target, before)
+	after, err := registrySyncProjectTargetManifestWithProfile(manifest, &s, pluginJSON, target, before, role.CatalogProfile)
 	if err != nil {
 		return err
 	}
@@ -106,7 +113,7 @@ func registrySyncApplyTemplateV2(ctx context.Context, root, catalog, tag, report
 	for _, name := range names {
 		common.Checksums = append(common.Checksums, registrySyncReportChecksum{Name: name, SHA256: s.Checksums[name]})
 	}
-	op := registrySyncOperationV2{registrySyncOperation: common, Artifact: e.Artifact, MetadataFile: e.MetadataFile, Selected: e.Selected, ManifestDigest: "sha256:" + registrySyncSHA256(after)}
+	op := registrySyncOperationV2{registrySyncOperation: common, Artifact: e.Artifact, MetadataFile: e.MetadataFile, Selected: e.Selected, CatalogProfile: role.CatalogProfile, ManifestDigest: "sha256:" + registrySyncSHA256(after)}
 	if err := validateRegistrySyncOperationV2Manifest(op, after); err != nil {
 		return err
 	}

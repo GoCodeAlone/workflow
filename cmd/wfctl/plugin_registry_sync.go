@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/GoCodeAlone/workflow/internal/plugincustody"
 )
 
 // runPluginRegistrySync ports workflow-registry/scripts/sync-versions.sh +
@@ -87,8 +89,9 @@ Options:
 		}
 	})
 	if *templateV2 {
-		if fs.NArg() != 0 || !exactTarget || !reportRequested || !*fix || *verifyCaps || *report == "" || *pluginFilter != "github" {
-			return fmt.Errorf("--template-source-v2 requires exact target, github catalog, --fix, external --report and no capability execution")
+		_, registered := plugincustody.RegisteredTemplateOwnerForCatalog(*pluginFilter)
+		if fs.NArg() != 0 || !exactTarget || !reportRequested || !*fix || *verifyCaps || *report == "" || !registered {
+			return fmt.Errorf("--template-source-v2 requires exact target, registered catalog, --fix, external --report and no capability execution")
 		}
 		tag, err := registrySyncStableTag(*targetVersion)
 		if err != nil {

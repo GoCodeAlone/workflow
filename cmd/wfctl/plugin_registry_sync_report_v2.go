@@ -23,6 +23,7 @@ type registrySyncOperationV2 struct {
 	Artifact       string                          `json:"artifact"`
 	MetadataFile   string                          `json:"metadata_file"`
 	Selected       []registrySyncTemplateSelection `json:"selected"`
+	CatalogProfile string                          `json:"catalog_profile,omitempty"`
 	ManifestDigest string                          `json:"manifest_digest"`
 }
 
@@ -118,8 +119,8 @@ func validateRegistrySyncOperationV2(o registrySyncOperationV2) error {
 	if err := validateRegistrySyncOperation(common); err != nil {
 		return invalid()
 	}
-	role := registrySyncRole(o.Repository, o.Plugin)
-	if role.artifact == "" || role.artifact != o.Artifact || role.metadataFile != "plugin.json" || o.MetadataFile != role.metadataFile || len(role.platformOS) != 3 || len(o.Selected) != 6 ||
+	role, registered := plugincustody.RegisteredTemplateOwner(o.Repository)
+	if !registered || role.Catalog != o.Plugin || role.Artifact != o.Artifact || o.MetadataFile != "plugin.json" || o.CatalogProfile != role.CatalogProfile || len(o.Selected) != 6 ||
 		!registrySyncV2PositiveDecimal(o.Release.ID, 1<<63-1) {
 		return invalid()
 	}
@@ -150,7 +151,7 @@ func validateRegistrySyncOperationV2(o registrySyncOperationV2) error {
 	if !ok || !registrySyncV2PositiveDecimal(checksum.Size, 1<<20) || checksum.Digest != o.ChecksumsDigest {
 		return invalid()
 	}
-	selected, err := role.selectDownloads(platforms)
+	selected, err := registrySyncTemplateDownloads(role, o.NewVersion, platforms)
 	if err != nil || len(selected) != 6 {
 		return invalid()
 	}
@@ -184,7 +185,7 @@ func validateRegistrySyncOperationV2Manifest(o registrySyncOperationV2, data []b
 		return invalid()
 	}
 	m, err := plugincustody.DecodeRegistryManifest(data)
-	if err != nil || !registrySyncV2ManifestIdentityKeys(m) {
+	if err != nil || !registrySyncV2ManifestIdentityKeysForProfile(m, o.CatalogProfile) {
 		return invalid()
 	}
 	formatted, err := json.MarshalIndent(m, "", "  ")
@@ -229,6 +230,10 @@ func validateRegistrySyncOperationV2Manifest(o registrySyncOperationV2, data []b
 // alias is ambiguous even when there is no second key to trigger duplicate
 // rejection. The same guard applies before public reads and at postimage.
 func registrySyncV2ManifestIdentityKeys(m map[string]any) bool {
+	return registrySyncV2ManifestIdentityKeysForProfile(m, "")
+}
+
+func registrySyncV2ManifestIdentityKeysForProfile(m map[string]any, profile string) bool {
 	for key := range m {
 		switch strings.ToLower(key) {
 		case "name", "version", "repository", "source", "downloads", "type", "private":
@@ -238,5 +243,13 @@ func registrySyncV2ManifestIdentityKeys(m map[string]any) bool {
 		}
 	}
 	private, exists := m["private"]
-	return !exists || private == false
+	switch profile {
+	case "":
+		return !exists || private == false
+	case plugincustody.PrivatePublicSourceCatalogProfile:
+		license, ok := m["license"].(string)
+		return exists && private == true && ok && license != ""
+	default:
+		return false
+	}
 }
