@@ -149,14 +149,19 @@ func (s *DBQueryStep) Execute(ctx context.Context, pc *PipelineContext) (*StepRe
 			return nil, fmt.Errorf("db_query step %q: tenantKey %q resolved to nil in pipeline context", s.name, s.tenantKey)
 		}
 		tenantStr := fmt.Sprintf("%v", tenantVal)
-		nextParam := len(resolvedParams) + 1
-		query = appendTenantFilter(query, partKey, nextParam)
+		var err error
+		query, err = tenantScopedSQL(query, partKey, driver, len(resolvedParams), true)
+		if err != nil {
+			return nil, fmt.Errorf("db_query step %q: %w", s.name, err)
+		}
 		resolvedParams = append(resolvedParams, tenantStr)
 	}
 
 	// Normalize SQL placeholders: users write $1,$2,$3 (PostgreSQL style),
 	// engine converts to ? for SQLite automatically.
-	query = normalizePlaceholders(query, driver)
+	if s.tenantKey == "" {
+		query = normalizePlaceholders(query, driver)
+	}
 
 	// Execute query
 	rows, err := db.QueryContext(ctx, query, resolvedParams...)

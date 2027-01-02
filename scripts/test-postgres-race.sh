@@ -14,6 +14,7 @@ verify_receipt() {
       ["github.com/GoCodeAlone/workflow/pkg/postgreslock", "TestCanceledOperationWaitersLive"],
       ["github.com/GoCodeAlone/workflow/module", "TestPostgresIaCStateStore_OwnedSessionLive"],
       ["github.com/GoCodeAlone/workflow/module", "TestCleanupPending_PostgresLifecycleLiveRoundTrip"],
+      ["github.com/GoCodeAlone/workflow/module", "TestTenantScopedStatementIsolationPostgres"],
       ["github.com/GoCodeAlone/workflow/store", "TestMigratorOwnedSessionLive"],
       ["github.com/GoCodeAlone/workflow/store", "TestMigratorCanceledWaiterLive"],
       ["github.com/GoCodeAlone/workflow/store", "TestMigratorLostUnlockLive"],
@@ -117,7 +118,7 @@ echo "Verified private socket PostgreSQL $major fixture"
 # their existing behavior; do not activate other opt-in database suites.
 export POSTGRES_TEST_URL="postgres://workflow_pg_ci@localhost/postgres?host=$socket&port=5432&sslmode=disable"
 GOWORK=off go test -race -count=1 -mod=readonly -json ./pkg/postgreslock ./module ./store \
-  -run '^(TestOwnedSessionLive|TestSharedNativeSessionLive|TestCanceledOperationWaitersLive|TestPostgresIaCStateStore_OwnedSessionLive|TestCleanupPending_PostgresLifecycleLiveRoundTrip|TestMigratorOwnedSessionLive|TestMigratorCanceledWaiterLive|TestMigratorLostUnlockLive|TestMigratorInterruptedUnlockLive|TestMigratorRollbackReceiptLive|TestMigratorConcurrentContendersLive)$' \
+  -run '^(TestOwnedSessionLive|TestSharedNativeSessionLive|TestCanceledOperationWaitersLive|TestPostgresIaCStateStore_OwnedSessionLive|TestCleanupPending_PostgresLifecycleLiveRoundTrip|TestTenantScopedStatementIsolationPostgres|TestMigratorOwnedSessionLive|TestMigratorCanceledWaiterLive|TestMigratorLostUnlockLive|TestMigratorInterruptedUnlockLive|TestMigratorRollbackReceiptLive|TestMigratorConcurrentContendersLive)$' \
   -timeout=5m | tee "$result"
 verify_receipt "$result"
 leaks="$("${psql[@]}" -c "select (select count(*) from pg_locks where locktype='advisory'), (select count(*) from pg_stat_activity where state like 'idle in transaction%')")"
@@ -125,4 +126,4 @@ if [[ "$leaks" != '0|0' ]]; then
   echo "PostgreSQL race suite left advisory locks or idle transactions: $leaks" >&2
   exit 1
 fi
-echo "All eleven named PostgreSQL race tests passed without skips; zero leaked advisory locks or idle transactions."
+echo "All twelve named PostgreSQL race tests passed without skips; zero leaked advisory locks or idle transactions."
