@@ -45,6 +45,7 @@ type registryTemplateRoleWire struct {
 	CatalogProfile        string                         `json:"catalog_profile"`
 	Stamp                 string                         `json:"stamp"`
 	SourceDownloadVersion string                         `json:"source_download_version"`
+	SourceManifestVersion string                         `json:"source_manifest_version,omitempty"`
 	Platforms             []registryTemplatePlatformWire `json:"platforms"`
 	RequiredMembers       []registryTemplateMemberWire   `json:"required_members"`
 }
@@ -63,7 +64,9 @@ type registryTemplateMemberWire struct {
 	Mode string `json:"mode"`
 }
 
-// All fields are required. Canonical JSON is the sorted-key, number-free
+// All fields are required except the stamp-specific source manifest version,
+// which is required for directory roles and absent for legacy versioned roles.
+// Canonical JSON is the sorted-key, number-free
 // typed value plus one LF. Re-encoding the typed shape rejects omitted fields,
 // unknown/case-alias keys, alternate representations and duplicate keys.
 func canonicalRegistryTemplatePolicyValue(value any) ([]byte, error) {
@@ -94,7 +97,16 @@ func registryTemplateMode(s string) (int64, bool) {
 
 func (wire registryTemplateRoleWire) typedRole() (TemplateOwnerRole, error) {
 	var role TemplateOwnerRole
-	if wire.CatalogProfile != "public" || wire.MetadataFile != "plugin.json" || wire.Stamp != "goreleaser-versioned" ||
+	var stamp TemplateStampMode
+	switch wire.Stamp {
+	case "goreleaser-versioned":
+		stamp = TemplateStampGoReleaserVersioned
+	case "goreleaser-directory":
+		stamp = TemplateStampGoReleaserDirectory
+	default:
+		return role, errors.New("invalid declared public template role")
+	}
+	if wire.CatalogProfile != "public" || wire.MetadataFile != "plugin.json" ||
 		!registryTemplatePositiveID(wire.PublisherRepositoryID) || !registryTemplatePositiveID(wire.PublisherOwnerID) ||
 		len(wire.Platforms) == 0 || len(wire.Platforms) > 6 || len(wire.RequiredMembers) == 0 || len(wire.RequiredMembers) >= 512 {
 		return role, errors.New("invalid declared public template role")
@@ -103,8 +115,8 @@ func (wire registryTemplateRoleWire) typedRole() (TemplateOwnerRole, error) {
 	// value once. Private-source metadata is not supported by this route.
 	role = TemplateOwnerRole{
 		Repository: wire.PublisherRepository, Catalog: wire.Catalog, Artifact: wire.Artifact,
-		Stamp:           TemplateStampGoReleaserVersioned,
-		VersionedPolicy: &VersionedTemplatePolicy{SourceDownloadVersion: wire.SourceDownloadVersion},
+		Stamp:           stamp,
+		VersionedPolicy: &VersionedTemplatePolicy{SourceDownloadVersion: wire.SourceDownloadVersion, SourceManifestVersion: wire.SourceManifestVersion},
 		MemberPolicy:    &TemplateMemberPolicy{},
 	}
 	prior := ""

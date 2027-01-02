@@ -52,10 +52,20 @@ func registrySyncTemplateAsset(repo, tag string, asset githubReleaseAsset) plugi
 // unsupported or differently stamped member of that family is not a sibling.
 func registrySyncTemplateAssetPlatform(role plugincustody.TemplateOwnerRole, version, assetName string) (string, string, bool, error) {
 	goos, goarch, ok := releaseAssetPlatform(assetName)
-	if role.VersionedPolicy != nil && strings.HasPrefix(assetName, role.Artifact+"_") && strings.HasSuffix(assetName, ".tar.gz") {
-		expected, valid := plugincustody.VersionedTemplateArchiveName(role.Artifact, version, goos, goarch)
-		if !ok || !valid || expected != assetName {
-			return "", "", false, fmt.Errorf("invalid declared full-plugin archive name")
+	if role.VersionedPolicy != nil {
+		// Preserve the old versioned family's exact matching. The new
+		// directory stamp reserves both basename spellings, including case
+		// aliases, so malformed or alternatively stamped siblings fail closed.
+		reserved := strings.HasPrefix(assetName, role.Artifact+"_") && strings.HasSuffix(assetName, ".tar.gz")
+		if role.Stamp == plugincustody.TemplateStampGoReleaserDirectory {
+			lower, artifact := strings.ToLower(assetName), strings.ToLower(role.Artifact)
+			reserved = strings.HasPrefix(lower, artifact+"-") || strings.HasPrefix(lower, artifact+"_")
+		}
+		if reserved {
+			expected, valid := plugincustody.TemplateArchiveNameForStamp(role.Stamp, role.Artifact, version, goos, goarch)
+			if !ok || !valid || expected != assetName {
+				return "", "", false, fmt.Errorf("invalid declared full-plugin archive name")
+			}
 		}
 	}
 	return goos, goarch, ok, nil
@@ -68,7 +78,7 @@ func registrySyncTemplateDownloads(role plugincustody.TemplateOwnerRole, version
 	if role.Stamp == plugincustody.TemplateStampDirectoryOnly {
 		return registrySyncRole(role.Repository, role.Catalog).selectDownloads(assets)
 	}
-	if role.Stamp != plugincustody.TemplateStampGoReleaserVersioned {
+	if role.Stamp != plugincustody.TemplateStampGoReleaserVersioned && role.Stamp != plugincustody.TemplateStampGoReleaserDirectory {
 		return nil, fmt.Errorf("unsupported template stamp")
 	}
 	platforms, err := plugincustody.VersionedTemplatePlatformSet(role.VersionedPolicy)
@@ -78,7 +88,7 @@ func registrySyncTemplateDownloads(role plugincustody.TemplateOwnerRole, version
 	var selected []releaseAsset
 	seen := map[plugincustody.TemplatePlatform]bool{}
 	for _, asset := range assets {
-		name, ok := plugincustody.VersionedTemplateArchiveName(role.Artifact, version, asset.OS, asset.Arch)
+		name, ok := plugincustody.TemplateArchiveNameForStamp(role.Stamp, role.Artifact, version, asset.OS, asset.Arch)
 		if !ok || name != asset.Name {
 			continue
 		}
