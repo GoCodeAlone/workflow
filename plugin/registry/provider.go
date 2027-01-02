@@ -107,6 +107,17 @@ type GuardedPushProvider interface {
 	PushGuarded(Context, ProviderConfig, GuardedPushRequest) (GuardedPushReceipt, error)
 }
 
+// GuardedPushPreflightProvider adds an effect-free validation of the exact
+// provider destination and request. It must not perform I/O, inspect a daemon,
+// authenticate, mutate, or dispatch a push. A multi-target owner uses it to
+// reject an invalid complete plan before any effect; PushGuarded still
+// revalidates ownership at dispatch. Existing single-push implementations
+// and ordinary providers need not implement this optional contract.
+type GuardedPushPreflightProvider interface {
+	GuardedPushProvider
+	ValidateGuardedPush(ProviderConfig, GuardedPushRequest) error
+}
+
 var (
 	mu        sync.RWMutex
 	providers = map[string]RegistryProvider{}
