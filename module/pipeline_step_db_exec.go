@@ -130,7 +130,7 @@ func (s *DBExecStep) Execute(ctx context.Context, pc *PipelineContext) (*StepRes
 	// Apply automatic tenant scoping when tenantKey is configured.
 	if s.tenantKey != "" {
 		// Reject tenantKey for INSERT statements — WHERE doesn't apply.
-		upperQ := strings.TrimLeft(strings.ToUpper(strings.TrimSpace(s.query)), "(")
+		upperQ := strings.TrimLeft(strings.ToUpper(strings.TrimSpace(query)), "(")
 		if strings.HasPrefix(upperQ, "INSERT") {
 			return nil, fmt.Errorf("db_exec step %q: tenantKey is not supported for INSERT statements (include the tenant column in your VALUES instead)", s.name)
 		}
@@ -147,14 +147,19 @@ func (s *DBExecStep) Execute(ctx context.Context, pc *PipelineContext) (*StepRes
 			return nil, fmt.Errorf("db_exec step %q: tenantKey %q resolved to nil in pipeline context", s.name, s.tenantKey)
 		}
 		tenantStr := fmt.Sprintf("%v", tenantVal)
-		nextParam := len(resolvedParams) + 1
-		query = appendTenantFilter(query, partKey, nextParam)
+		var err error
+		query, err = tenantScopedSQL(query, partKey, driver, len(resolvedParams), false)
+		if err != nil {
+			return nil, fmt.Errorf("db_exec step %q: %w", s.name, err)
+		}
 		resolvedParams = append(resolvedParams, tenantStr)
 	}
 
 	// Normalize SQL placeholders: users write $1,$2,$3 (PostgreSQL style),
 	// engine converts to ? for SQLite automatically.
-	query = normalizePlaceholders(query, driver)
+	if s.tenantKey == "" {
+		query = normalizePlaceholders(query, driver)
+	}
 
 	// When returning is true, use QueryContext() so that RETURNING clause rows are available.
 	if s.returning {
