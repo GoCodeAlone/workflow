@@ -751,18 +751,22 @@ func (a *typedIaCAdapter) RepairDirtyMigration(ctx context.Context, req interfac
 
 // CaptureLogs satisfies interfaces.LogCaptureProvider.
 func (a *typedIaCAdapter) CaptureLogs(ctx context.Context, req interfaces.LogCaptureRequest, sink interfaces.LogCaptureSink) error {
+	logCaptureStage(ctx, "capture_capability")
 	if a.logCapture == nil {
 		return unimplementedOptional(iacServiceLogCapture)
 	}
+	logCaptureStage(ctx, "capture_request")
 	pbReq, err := logCaptureRequestToPB(req)
 	if err != nil {
 		return err
 	}
+	logCaptureStage(ctx, "capture_open")
 	stream, err := a.logCapture.CaptureLogs(ctx, pbReq)
 	if err != nil {
 		return translateRPCErr(err)
 	}
 	for {
+		logCaptureStage(ctx, "capture_receive")
 		chunk, recvErr := stream.Recv()
 		if recvErr != nil {
 			if errors.Is(recvErr, io.EOF) {

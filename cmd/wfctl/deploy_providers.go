@@ -179,6 +179,7 @@ func findIaCPluginDir(pluginDir, providerName string) (name, computePlanVersion 
 // CapabilitiesWithContext) so a transient handshake failure does not
 // poison the adapter for the rest of the wfctl invocation.
 func discoverAndLoadIaCProvider(ctx context.Context, providerName string, cfg map[string]any) (interfaces.IaCProvider, io.Closer, error) {
+	logCaptureStage(ctx, "provider_discovery")
 	pluginDir := infraPluginDirectory()
 
 	pName, manifestCPV, hasBinary, findErr := findIaCPluginDir(pluginDir, providerName)
@@ -205,6 +206,7 @@ func discoverAndLoadIaCProvider(ctx context.Context, providerName string, cfg ma
 		log.Printf("plugin %q: deprecation — manifest iacProvider.computePlanVersion=\"v1\"; update to \"v2\" (workflow#699). Note: runtime enforcement reads the typed CapabilitiesResponse.compute_plan_version, not this manifest field; an out-of-date manifest with v2 in Capabilities will still load.", pName)
 	}
 
+	logCaptureStage(ctx, "plugin_load")
 	mgr := external.NewExternalPluginManager(pluginDir, nil)
 	adapter, loadErr := mgr.LoadPlugin(pName)
 	if loadErr != nil {
@@ -279,6 +281,7 @@ type iacAdapterAccessor interface {
 // IaCProvider on success, a typed error otherwise. Caller is
 // responsible for closing the plugin manager on error.
 func buildTypedIaCAdapterFrom(ctx context.Context, providerName, pName string, cfg map[string]any, adapter iacAdapterAccessor) (interfaces.IaCProvider, error) {
+	logCaptureStage(ctx, "provider_connection")
 	conn := adapter.Conn()
 	if conn == nil {
 		return nil, fmt.Errorf("plugin %q does not expose a gRPC connection (host adapter missing PluginClient.Conn) — upgrade with: wfctl plugin update %s", pName, pName)
@@ -290,6 +293,7 @@ func buildTypedIaCAdapterFrom(ctx context.Context, providerName, pName string, c
 	// `if !registered[iacServiceRequired]` branch fires the misleading
 	// "does not register the required service" message — masking the
 	// real cause. Per Copilot finding on PR #609.
+	logCaptureStage(ctx, "contract_registry")
 	if regErr := adapter.ContractRegistryError(); regErr != nil {
 		return nil, fmt.Errorf("plugin %q ContractRegistry RPC failed: %w — upgrade with: wfctl plugin update %s", pName, regErr, pName)
 	}
@@ -300,6 +304,7 @@ func buildTypedIaCAdapterFrom(ctx context.Context, providerName, pName string, c
 	}
 
 	typed := newTypedIaCAdapter(conn, registered)
+	logCaptureStage(ctx, "provider_initialize")
 	if initErr := typed.Initialize(ctx, cfg); initErr != nil {
 		return nil, fmt.Errorf("initialize provider %q: %w", providerName, initErr)
 	}
@@ -308,6 +313,7 @@ func buildTypedIaCAdapterFrom(ctx context.Context, providerName, pName string, c
 	// CapabilitiesWithContext bypasses the lifetime-cached fetchCapabilities
 	// so a transient RPC failure here does not poison the adapter for
 	// later well-formed calls (cycle-3 I-NEW-6).
+	logCaptureStage(ctx, "provider_capabilities")
 	if gateErr := enforceCapabilitiesV2Gate(ctx, typed, pName); gateErr != nil {
 		return nil, gateErr
 	}
