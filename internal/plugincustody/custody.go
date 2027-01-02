@@ -302,7 +302,11 @@ func projectSource(raw []byte, target TemplateArchive) (map[string]any, error) {
 		return nil, err
 	}
 	origin := "https://github.com/" + target.Repository
-	if source["name"] != target.PluginName || source["version"] != "0.0.0" || source["repository"] != origin {
+	sourceManifestVersion, err := templateSourceManifestVersion(target.Stamp, target.VersionedPolicy)
+	if err != nil {
+		return nil, err
+	}
+	if source["name"] != target.PluginName || source["version"] != sourceManifestVersion || source["repository"] != origin {
 		return nil, errors.New("source template identity mismatch")
 	}
 	// Reserved single case aliases are not valid even without duplicates.

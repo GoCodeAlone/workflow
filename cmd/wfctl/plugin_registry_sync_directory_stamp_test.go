@@ -11,17 +11,34 @@ import (
 )
 
 func TestRegistryDeclaredDirectoryStampArchiveCustody(t *testing.T) {
+	for _, tc := range []struct {
+		name, sourceVersion, sourceDirectory, target string
+		windows                                      bool
+	}{
+		{"existing_six", "0.0.0", "1.0.2", "1.1.7", true},
+		{"nonzero_four", "0.1.0", "0.1.0", "0.1.4", false},
+		{"sentinel_four", "0.0.0", "0.0.0", "0.6.1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testRegistryDeclaredDirectoryStampArchiveCustody(t, tc.sourceVersion, tc.sourceDirectory, tc.target, tc.windows)
+		})
+	}
+}
+
+func testRegistryDeclaredDirectoryStampArchiveCustody(t *testing.T, sourceVersion, sourceDirectory, target string, windows bool) {
+	t.Helper()
 	role := declaredTemplateRole()
 	role.Stamp = plugincustody.TemplateStampGoReleaserDirectory
-	role.VersionedPolicy.SourceDownloadVersion = "1.0.2"
-	role.VersionedPolicy.Platforms = append(role.VersionedPolicy.Platforms,
-		plugincustody.TemplatePlatform{OS: "windows", Arch: "amd64"},
-		plugincustody.TemplatePlatform{OS: "windows", Arch: "arm64"})
-	for _, platform := range role.VersionedPolicy.Platforms[4:] {
-		role.MemberPolicy.Executables = append(role.MemberPolicy.Executables,
-			plugincustody.TemplateExecutableMember{Platform: platform, Name: role.Artifact + ".exe", Mode: 0755})
+	role.VersionedPolicy.SourceDownloadVersion, role.VersionedPolicy.SourceManifestVersion = sourceDirectory, sourceVersion
+	if windows {
+		role.VersionedPolicy.Platforms = append(role.VersionedPolicy.Platforms,
+			plugincustody.TemplatePlatform{OS: "windows", Arch: "amd64"},
+			plugincustody.TemplatePlatform{OS: "windows", Arch: "arm64"})
+		for _, platform := range role.VersionedPolicy.Platforms[4:] {
+			role.MemberPolicy.Executables = append(role.MemberPolicy.Executables,
+				plugincustody.TemplateExecutableMember{Platform: platform, Name: role.Artifact + ".exe", Mode: 0755})
+		}
 	}
-	const target = "1.1.7"
 	origin := "https://github.com/" + role.Repository
 	name := func(p plugincustody.TemplatePlatform) string {
 		return role.Artifact + "-" + p.OS + "-" + p.Arch + ".tar.gz"
@@ -37,14 +54,17 @@ func TestRegistryDeclaredDirectoryStampArchiveCustody(t *testing.T) {
 		}
 		return raw
 	}
-	source, stamped := manifest("0.0.0", "1.0.2"), manifest(target, target)
-	for _, change := range []string{"exact", "missing", "duplicate", "unsupported", "wrong_stamp", "alias", "raw_binary", "wrong_extension", "raw_exe", "uppercase_raw", "unknown_extension", "wrong_source_dir", "missing_member", "wrong_checksum"} {
+	source, stamped := manifest(sourceVersion, sourceDirectory), manifest(target, target)
+	for _, change := range []string{"exact", "missing", "duplicate", "unsupported", "wrong_stamp", "alias", "raw_binary", "wrong_extension", "raw_exe", "uppercase_raw", "unknown_extension", "wrong_source_dir", "wrong_source_version", "missing_member", "wrong_checksum"} {
 		t.Run(change, func(t *testing.T) {
 			sha := strings.Repeat("a", 40)
 			m := registrySyncTemplateMetadata{Release: githubReleaseMetadata{ID: 123, TagName: "v" + target, TargetCommitish: "main", Immutable: true},
 				TagObjects: []registrySyncGitObject{{Type: "commit", SHA: sha}}, SourceSHA: sha, SourceManifest: source}
 			if change == "wrong_source_dir" {
-				m.SourceManifest = manifest("0.0.0", "1.0.3")
+				m.SourceManifest = manifest(sourceVersion, "9.9.9")
+			}
+			if change == "wrong_source_version" {
+				m.SourceManifest = manifest("9.9.9", sourceDirectory)
 			}
 			bodies := map[string][]byte{}
 			var sums strings.Builder
@@ -76,7 +96,7 @@ func TestRegistryDeclaredDirectoryStampArchiveCustody(t *testing.T) {
 			extra := map[string]string{
 				"duplicate":         name(role.VersionedPolicy.Platforms[0]),
 				"unsupported":       role.Artifact + "-freebsd-amd64.tar.gz",
-				"wrong_stamp":       role.Artifact + "_1.1.7_linux_amd64.tar.gz",
+				"wrong_stamp":       role.Artifact + "_" + target + "_linux_amd64.tar.gz",
 				"alias":             strings.ToUpper(name(role.VersionedPolicy.Platforms[0])),
 				"raw_binary":        role.Artifact + "-linux-amd64",
 				"wrong_extension":   role.Artifact + "-linux-amd64.tgz",
@@ -110,7 +130,7 @@ func TestRegistryDeclaredDirectoryStampArchiveCustody(t *testing.T) {
 			proof, err := registrySyncVerifyTemplateReleaseForRole(t.Context(), role, "v"+target, true, true, true, false, read, fetch)
 			switch change {
 			case "exact":
-				if err != nil || len(proof.Selected) != 6 || reads != 2 || fetches != 8 {
+				if err != nil || len(proof.Selected) != len(role.VersionedPolicy.Platforms) || reads != 2 || fetches != len(role.VersionedPolicy.Platforms)+2 {
 					t.Fatalf("complete directory stamp custody: selected=%d reads=%d fetches=%d err=%v", len(proof.Selected), reads, fetches, err)
 				}
 				for _, p := range proof.Selected {

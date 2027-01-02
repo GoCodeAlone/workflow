@@ -40,6 +40,9 @@ func ValidateTemplateOwnerRole(role TemplateOwnerRole) error {
 		(role.Stamp != TemplateStampGoReleaserVersioned && role.Stamp != TemplateStampGoReleaserDirectory) || role.VersionedPolicy == nil {
 		return errors.New("invalid explicit template owner declaration")
 	}
+	if _, err := templateSourceManifestVersion(role.Stamp, role.VersionedPolicy); err != nil {
+		return err
+	}
 	return validateTemplateMemberPolicy(role.MemberPolicy, role.VersionedPolicy)
 }
 

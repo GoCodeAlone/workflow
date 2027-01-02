@@ -45,6 +45,7 @@ type registryTemplateRoleWire struct {
 	CatalogProfile        string                         `json:"catalog_profile"`
 	Stamp                 string                         `json:"stamp"`
 	SourceDownloadVersion string                         `json:"source_download_version"`
+	SourceManifestVersion string                         `json:"source_manifest_version,omitempty"`
 	Platforms             []registryTemplatePlatformWire `json:"platforms"`
 	RequiredMembers       []registryTemplateMemberWire   `json:"required_members"`
 }
@@ -63,7 +64,9 @@ type registryTemplateMemberWire struct {
 	Mode string `json:"mode"`
 }
 
-// All fields are required. Canonical JSON is the sorted-key, number-free
+// All fields are required except the stamp-specific source manifest version,
+// which is required for directory roles and absent for legacy versioned roles.
+// Canonical JSON is the sorted-key, number-free
 // typed value plus one LF. Re-encoding the typed shape rejects omitted fields,
 // unknown/case-alias keys, alternate representations and duplicate keys.
 func canonicalRegistryTemplatePolicyValue(value any) ([]byte, error) {
@@ -113,7 +116,7 @@ func (wire registryTemplateRoleWire) typedRole() (TemplateOwnerRole, error) {
 	role = TemplateOwnerRole{
 		Repository: wire.PublisherRepository, Catalog: wire.Catalog, Artifact: wire.Artifact,
 		Stamp:           stamp,
-		VersionedPolicy: &VersionedTemplatePolicy{SourceDownloadVersion: wire.SourceDownloadVersion},
+		VersionedPolicy: &VersionedTemplatePolicy{SourceDownloadVersion: wire.SourceDownloadVersion, SourceManifestVersion: wire.SourceManifestVersion},
 		MemberPolicy:    &TemplateMemberPolicy{},
 	}
 	prior := ""

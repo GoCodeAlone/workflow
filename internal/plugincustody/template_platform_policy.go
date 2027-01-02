@@ -15,6 +15,24 @@ type TemplatePlatform struct {
 type VersionedTemplatePolicy struct {
 	Platforms             []TemplatePlatform
 	SourceDownloadVersion string
+	// SourceManifestVersion is separately declared for the directory
+	// stamp only. Legacy versioned roles retain the 0.0.0 manifest sentinel.
+	SourceManifestVersion string
+}
+
+// The manifest version and the URL directory version are different
+// independently reviewed inputs. Never infer either from the archive.
+func templateSourceManifestVersion(stamp TemplateStampMode, policy *VersionedTemplatePolicy) (string, error) {
+	if stamp == TemplateStampGoReleaserDirectory {
+		if policy == nil || len(policy.SourceManifestVersion) > maxTemplateVersionBytes || !stableVersion.MatchString(policy.SourceManifestVersion) {
+			return "", errors.New("invalid declared directory source manifest version")
+		}
+		return policy.SourceManifestVersion, nil
+	}
+	if policy != nil && policy.SourceManifestVersion != "" {
+		return "", errors.New("source manifest version requires declared directory stamp")
+	}
+	return "0.0.0", nil
 }
 
 func versionedTemplatePlatformSet(policy *VersionedTemplatePolicy) (map[TemplatePlatform]bool, string, error) {
