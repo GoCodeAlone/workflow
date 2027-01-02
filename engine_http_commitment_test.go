@@ -82,6 +82,9 @@ type commitmentCase struct {
 	stepErr, wantErr                                  error
 	status                                            int
 	body                                              string
+
+	// Only the separate implicit-completion contract opts in.
+	checkContextOnExhaustion bool
 }
 
 type commitmentProbe struct {
@@ -137,7 +140,7 @@ func commitmentRouter(t *testing.T, adapter string, tc commitmentCase, calls *[]
 			steps = append(steps, probe("tail"))
 		}
 		handler := handlers.NewPipelineWorkflowHandler()
-		handler.AddPipeline("commit", &module.Pipeline{Name: "commit", Steps: steps, OnError: module.ErrorStrategyStop, Logger: logger})
+		handler.AddPipeline("commit", &module.Pipeline{Name: "commit", Steps: steps, OnError: module.ErrorStrategyStop, Logger: logger, CheckContextOnExhaustion: tc.checkContextOnExhaustion})
 		engine.RegisterWorkflowHandler(handler)
 		require.NoError(t, engine.BuildFromConfig(&config.WorkflowConfig{
 			Modules: []config.ModuleConfig{{Name: "router", Type: "http.router"}},
@@ -156,7 +159,11 @@ modules:
 pipelines:
   commit:
     trigger: {type: http, config: {method: POST, path: /commit}}
-    steps:
+`
+		if tc.checkContextOnExhaustion {
+			doc += "    check_context_on_exhaustion: true\n"
+		}
+		doc += `    steps:
       - {name: begin, type: step.commit_probe}
 `
 		if tc.respond {
@@ -262,6 +269,62 @@ func TestHTTPTriggerResponseCommitment(t *testing.T) {
 				} else {
 					assert.Equal(t, tc.body, rec.Body.String())
 				}
+			})
+		}
+	}
+}
+
+// Regression for the opt-in implicit-exhaustion policy through the registered
+// HTTP route. The ordinary custom probe commits a response and returns a
+// successful non-Stop StepResult. Cancellation is synchronous after the real
+// writer accepts the body; it is not evidence of network delivery or rollback.
+func TestHTTPTriggerCommittedImplicitExhaustion1304(t *testing.T) {
+	for _, adapter := range []string{"Go", "YAML"} {
+		for _, mode := range []string{"legacy-default", "opt-in"} {
+			t.Run(adapter+"/"+mode, func(t *testing.T) {
+				optIn := mode == "opt-in"
+				tc := commitmentCase{
+					name: "cancel_final_ordinary", write: true, cancel: true, final: true,
+					status: http.StatusCreated, body: "sent", checkContextOnExhaustion: optIn,
+				}
+				var calls []string
+				var events commitmentEvents
+				router := commitmentRouter(t, adapter, tc, &calls, &events)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				attempts := &commitmentWriter{}
+				cancelCalls := 0
+				attempts.afterWrite = func() {
+					cancelCalls++
+					require.NoError(t, ctx.Err())
+					cancel()
+					require.ErrorIs(t, ctx.Err(), context.Canceled)
+				}
+				router.AddGlobalMiddleware(attempts)
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/commit", nil))
+				resp := rec.Result()
+				defer func() { require.NoError(t, resp.Body.Close()) }()
+
+				require.Equal(t, 1, cancelCalls)
+				require.ErrorIs(t, ctx.Err(), context.Canceled)
+				require.Equal(t, []string{"begin"}, calls)
+				if optIn {
+					require.Equal(t, []string{"pipeline:commit/execute", "failed"}, events.trace)
+					require.ErrorIs(t, events.failure, context.Canceled)
+				} else {
+					require.Equal(t, []string{"pipeline:commit/execute", "completed"}, events.trace)
+					require.NoError(t, events.failure)
+				}
+				require.Equal(t, http.StatusCreated, resp.StatusCode)
+				require.Equal(t, []int{http.StatusCreated}, attempts.statuses)
+				require.Equal(t, 1, attempts.writes)
+				require.Equal(t, resp.Header, rec.Header(), "headers changed after commitment")
+				require.Equal(t, "original", resp.Header.Get("X-Result"))
+				require.Equal(t, "text/plain", resp.Header.Get("Content-Type"))
+				body, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.Equal(t, "sent", string(body))
 			})
 		}
 	}
