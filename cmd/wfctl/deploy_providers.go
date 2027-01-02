@@ -699,6 +699,11 @@ func (p *pluginDeployProvider) Deploy(ctx context.Context, cfg DeployConfig) err
 		return err
 	})
 	if updateErr == nil {
+		if out == nil {
+			// The update may have committed. The read ID is for reconciliation only.
+			p.lastProviderID = ""
+			return fmt.Errorf("plugin deploy %q: update outcome unknown (id=%q): no output, reconcile before retrying", p.resourceName, ref.ProviderID)
+		}
 		p.lastProviderID = out.ProviderID
 		fmt.Printf("  plugin deploy: updated %q at %s (id=%s)\n", p.resourceName, imageStr, out.ProviderID)
 		return nil
